@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import ndimage
@@ -186,8 +186,14 @@ def _draw_rod(metal, affine, start: np.ndarray, end: np.ndarray, radius: float) 
 
 
 STRAIGHT = PhantomElectrode(target=(-14.0, 9.0, -8.0), direction=(1.0, -0.5, 0.4), n_contacts=10)
+BENT = PhantomElectrode(
+    target=(-24.0, 18.0, 0.0), direction=(0.8, -0.6, 0.0), n_contacts=18, bend_mm=2.0
+)
 
 SCENARIOS: dict[str, Scenario] = {
     "straight": Scenario((STRAIGHT,)),
+    "bent": Scenario((BENT,)),
     "not_clipped": Scenario((STRAIGHT,), {"clip_hu": None}),
+    "spacing_5mm": Scenario((replace(STRAIGHT, n_contacts=8, spacing_mm=5.0),)),
+    "high_valleys": Scenario((STRAIGHT,), {"metal_hu": 60000.0, "blur_sigma_mm": 0.8}),
 }

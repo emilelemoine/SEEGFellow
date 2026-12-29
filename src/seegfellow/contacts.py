@@ -8,6 +8,7 @@ from itertools import pairwise
 from typing import Literal
 
 import numpy as np
+from scipy import ndimage
 from scipy.signal import find_peaks
 
 from seegfellow.model import (
@@ -29,16 +30,18 @@ from seegfellow.volume import Volume
 
 AIR_HU = -1024.0
 INNER_RING_MM = 0.5
-BOLT_REACH_MM = 4.0
-BOLT_RADIUS_STEP_MM = 0.25
-BOLT_DIRECTIONS = 12  # even, so that every direction has an opposite one
+NEIGHBOUR_REACH_MM = 8.0  # paths farther away than this own none of the sampled points
+BACKGROUND_RADIUS_MM = 3.0  # past the metal of an electrode, inside bone when it crosses bone
+PEAK_REACH_MM = 0.5  # metal this near along the path belongs to a peak of the profile
 PATH_MARGIN_MM = 5.0  # path kept before contact 1, and past the last contact without a bolt
 PATH_STEP_MM = 1.0
 ROUNDING_MM = 1e-6
 MIN_CONTACTS = 4  # fewer than this is flagged
 MIN_GAPS_FOR_SPACING = 2
 SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
-MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples an unclipped contact by about 5 %
+MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples solid metal by up to 7 %
+SHARED_TIP_BRIGHTNESS = 0.8  # of a typical contact; metal passing beside the tip gives up to 0.6
+TYPICAL_CONTACTS = 4  # the deepest ones, which are far from the bolt
 
 
 @dataclass(frozen=True)
@@ -61,19 +64,20 @@ class Numbering:
 def measure_lobes(
     ct: Volume, path: Path3D, others: Sequence[Path3D], params: PlacementParams
 ) -> tuple[list[Lobe], float | None]:
-    """Lobes of metal along one shaft, and the arc length where its bolt starts."""
+    """Lobes of metal along one shaft, and the arc length where its bolt starts.
+
+    Contacts are looked for in the mean brightness around the path. The brightest point across
+    the path does not show them: in a clipped CT the metal between contacts can equal it.
+    """
     s = np.arange(
         -params.tip_extension_mm,
         path.length_mm + params.entry_extension_mm,
         params.profile_step_mm,
     )
-    near = [o for o in others if o.distance(path.point(s)).min() <= 2 * BOLT_REACH_MM]
+    near = [o for o in others if o.distance(path.point(s)).min() <= NEIGHBOUR_REACH_MM]
     disk = _disk_offsets(params.profile_radius_mm)
-    hu = _sample_across(ct, path, near, s, disk)
-    spans = _lobe_spans(s, hu.max(axis=1), params)
-    bolt_start = _bolt_start(ct, path, near, s, params)
-    if bolt_start is not None:
-        spans = [span for span in spans if sum(span) / 2 < bolt_start]
+    around = _Surroundings.measure(ct, path, near, s, params)
+    spans, bolt_start = _contact_spans(s, around, params)
 
     lengths = np.array([end - start for start, end in spans])
     single = lengths[lengths < params.long_lobe_mm]
@@ -145,7 +149,7 @@ def propose_electrodes(
     report(0.5, "Measuring contacts")
     electrodes = place_electrodes(ct, spots, seeds, params)
     report(1.0, "Electrodes found")
-    return [electrode for electrode in electrodes if electrode.contacts], spots
+    return electrodes, spots
 
 
 def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:
@@ -203,14 +207,18 @@ def place_electrodes(
         others = [other.path for j, other in enumerate(shafts) if j != i] + list(fixed)
         count_hint, spacing_hint = hints[i] if hints else (None, None)
         lobes, bolt_start = measure_lobes(ct, shaft.path, others, params)
-        flags = set()
         if lobes and lobes[-1].length_mm >= params.long_lobe_mm:
             lobes = lobes[:-1]  # a lead or wire, not contacts
-            flags.add(FLAG_MERGED)
+        tip = _shared_tip(ct, shaft.path, lobes, params)
+        tip_distance = _distance_to_nearest(others, tip.position[None]) if tip else np.inf
+        # Another electrode running through the place of a contact can itself be that metal.
+        is_tip_unclear = tip_distance < params.profile_radius_mm
+        if tip and not is_tip_unclear:
+            lobes = [tip, *lobes]
         numbering = number_contacts(lobes, spacing_hint, count_hint, params)
         contacts = _contacts(shaft.path, lobes, numbering)
-        flags.update(numbering.flags)
-        if _is_near_other(contacts, others, params):
+        flags = set(numbering.flags)
+        if is_tip_unclear or _is_near_other(contacts, others, params):
             flags.add(FLAG_NEAR)
         electrodes.append(
             Electrode(
@@ -248,7 +256,35 @@ def _is_near_other(
     if not contacts:
         return False
     positions = np.array([contact.position for contact in contacts])
-    return any(other.distance(positions).min() <= params.near_other_mm for other in others)
+    return _distance_to_nearest(others, positions) <= params.near_other_mm
+
+
+def _distance_to_nearest(paths: Sequence[Path3D], positions: np.ndarray) -> float:
+    return min((float(path.distance(positions).min()) for path in paths), default=np.inf)
+
+
+def _shared_tip(
+    ct: Volume, path: Path3D, lobes: Sequence[Lobe], params: PlacementParams
+) -> Lobe | None:
+    """Metal as bright as a contact one spacing deeper than the first lobe.
+
+    Where contact 1 touches another electrode, the two make one blob, which can go to the
+    other. It is returned as `merged`, so that its position counts as estimated.
+    """
+    spacing = _estimate_spacing(lobes)
+    if spacing is None:
+        return None
+    reach = params.whole_gap_tolerance * spacing
+    tip_mm = lobes[0].s_mm - spacing
+    around_tip = np.arange(tip_mm - reach, tip_mm + reach, params.profile_step_mm)
+    s = np.concatenate((around_tip, [lobe.s_mm for lobe in lobes]))
+    ring = params.profile_radius_mm * _directions(12)
+    brightness = _sample_across(ct, path, [], s, ring).clip(min=0).mean(axis=1)
+    at_tip, at_lobes = np.split(brightness, [len(around_tip)])
+    if at_tip.max() < SHARED_TIP_BRIGHTNESS * np.median(at_lobes):
+        return None
+    length = float(np.median([lobe.length_mm for lobe in lobes]))
+    return Lobe(tip_mm, length, "merged", path.point(tip_mm))
 
 
 def _electrode_path(
@@ -285,7 +321,7 @@ def _sample_across(
 ) -> np.ndarray:
     """HU at `offsets` in the plane across the path, (len(s), len(offsets)).
 
-    A point nearer to one of `others` than to this path reads as air. Neither path counts
+    A point nearer to one of `others` than to this path is NaN. Neither path counts
     beyond its own ends, so metal past this tip can belong to an electrode in line with it.
     """
     u, v = path.frame(s)
@@ -294,27 +330,106 @@ def _sample_across(
     hu = ct.sample(flat, fill=AIR_HU)
     own_distance = path.distance(flat) if others else None
     for other in others:
-        hu[other.distance(flat) < own_distance] = AIR_HU
+        hu[other.distance(flat) < own_distance] = np.nan
     return hu.reshape(len(s), len(offsets))
 
 
-def _lobe_spans(
-    s: np.ndarray, profile: np.ndarray, params: PlacementParams
-) -> list[tuple[float, float]]:
-    """Start and end of every lobe of metal in a profile."""
-    peaks, _ = find_peaks(profile, height=params.metal_hu, prominence=params.min_prominence_hu)
-    groups = _group_peaks(profile, peaks, params.min_prominence_hu)
+@dataclass(frozen=True)
+class _Surroundings:
+    """Brightness in HU around each step along a path, without the points nearer to others."""
+
+    peak: np.ndarray  # brightest point within the profile radius
+    inner: np.ndarray  # mean on the circle at the profile radius
+    outer: np.ndarray  # mean on the circle at the ring radius
+    background: np.ndarray  # median beside the electrode
+
+    @classmethod
+    def measure(
+        cls,
+        ct: Volume,
+        path: Path3D,
+        others: Sequence[Path3D],
+        s: np.ndarray,
+        params: PlacementParams,
+    ) -> _Surroundings:
+        disk = _sample_across(ct, path, others, s, _disk_offsets(params.profile_radius_mm))
+        radii = params.profile_radius_mm, params.ring_radius_mm, BACKGROUND_RADIUS_MM
+        inner, outer, beside = (
+            _sample_across(ct, path, others, s, r * _directions(12)).clip(min=0) for r in radii
+        )
+        return cls(
+            peak=np.nan_to_num(disk, nan=AIR_HU).max(axis=1),
+            inner=_over_own_points(np.nanmean, inner),
+            outer=_over_own_points(np.nanmean, outer),
+            background=_over_own_points(np.nanmedian, beside),
+        )
+
+
+def _over_own_points(statistic: Callable[..., np.ndarray], hu: np.ndarray) -> np.ndarray:
+    """A statistic of each row without its NaNs; 0 where every point belongs to others."""
+    is_empty = np.isnan(hu).all(axis=1, keepdims=True)
+    return statistic(np.where(is_empty, 0.0, hu), axis=1)
+
+
+@dataclass(frozen=True)
+class _Peak:
+    """A lobe of a profile, as sample indices."""
+
+    top: int
+    before: int  # lowest sample between this lobe and the one before
+    after: int
+    span: tuple[float, float]  # mm
+
+
+def _contact_spans(
+    s: np.ndarray, around: _Surroundings, params: PlacementParams
+) -> tuple[list[tuple[float, float]], float | None]:
+    """Start and end of every contact or run of merged contacts, and where the bolt starts."""
+    profile = around.inner
+    reach = round(PEAK_REACH_MM / params.profile_step_mm)
+    is_metal = ndimage.maximum_filter1d(around.peak, 2 * reach + 1) >= params.metal_hu
+    contrast = around.inner - around.background
+    lobes = [
+        lobe
+        for lobe in _lobes(s, profile, is_metal, params)
+        # Bone around the electrode makes a peak too, but one where the metal stands out less.
+        if contrast[lobe.top] > max(contrast[lobe.before], contrast[lobe.after])
+    ]
+    if not lobes:
+        return [], None
+
+    contact_ring = np.median([around.outer[lobe.top] for lobe in lobes[:TYPICAL_CONTACTS]])
+    bolt_start = _bolt_start(s, around, float(contact_ring), params)
+    if bolt_start is not None:
+        lobes = [lobe for lobe in lobes if s[lobe.top] < bolt_start]
+    if not lobes:
+        return [], bolt_start
+
+    # Uneven brightness of the lead past the last contact makes peaks that are far too dim.
+    peaks = [profile[lobe.top] for lobe in lobes]
+    valleys = [max(profile[lobe.before], profile[lobe.after]) for lobe in lobes]
+    dimmest = (np.median(peaks) + np.median(valleys)) / 2
+    return [lobe.span for lobe in lobes if profile[lobe.top] >= dimmest], bolt_start
+
+
+def _lobes(
+    s: np.ndarray, profile: np.ndarray, is_metal: np.ndarray, params: PlacementParams
+) -> list[_Peak]:
+    peaks, _ = find_peaks(profile, prominence=params.min_prominence_hu)
+    groups = _group_peaks(profile, peaks[is_metal[peaks]], params.min_prominence_hu)
     if not groups:
         return []
     bounds = [0, *(last for _, last in groups[:-1])], [*(f for f, _ in groups[1:]), len(s) - 1]
-    spans = []
-    for (first, last), before, after in zip(groups, *bounds, strict=True):
-        valley = max(profile[before : first + 1].min(), profile[last : after + 1].min())
-        level = (profile[first : last + 1].max() + valley) / 2
+    lobes = []
+    for (first, last), start, end in zip(groups, *bounds, strict=True):
+        before = start + int(np.argmin(profile[start : first + 1]))
+        after = last + int(np.argmin(profile[last : end + 1]))
+        top = first + int(np.argmax(profile[first : last + 1]))
+        level = (profile[top] + max(profile[before], profile[after])) / 2
         above = first + np.flatnonzero(profile[first : last + 1] >= level)
-        start = _crossing(s, profile, above[0], -1, level)
-        spans.append((start, _crossing(s, profile, above[-1], 1, level)))
-    return spans
+        left = _crossing(s, profile, above[0], -1, level)
+        lobes.append(_Peak(top, before, after, (left, _crossing(s, profile, above[-1], 1, level))))
+    return lobes
 
 
 def _group_peaks(profile: np.ndarray, peaks: np.ndarray, min_depth: float) -> list[tuple[int, int]]:
@@ -355,7 +470,8 @@ def _metal_centres(
     params: PlacementParams,
 ) -> np.ndarray:
     """Path points moved sideways onto the centroid of the metal around them."""
-    weights = np.maximum(_sample_across(ct, path, others, s, disk) - params.metal_hu / 2, 0)
+    hu = np.nan_to_num(_sample_across(ct, path, others, s, disk), nan=AIR_HU)
+    weights = np.maximum(hu - params.metal_hu / 2, 0)
     total = weights.sum(axis=1, keepdims=True)
     offset = np.divide(weights @ disk, total, out=np.zeros((len(s), 2)), where=total > 0)
     u, v = path.frame(s)
@@ -363,17 +479,13 @@ def _metal_centres(
 
 
 def _bolt_start(
-    ct: Volume, path: Path3D, others: Sequence[Path3D], s: np.ndarray, params: PlacementParams
+    s: np.ndarray, around: _Surroundings, contact_ring_hu: float, params: PlacementParams
 ) -> float | None:
-    """First arc length from which wide metal goes on for the length of a bolt."""
-    radii = np.arange(BOLT_RADIUS_STEP_MM, BOLT_REACH_MM + BOLT_RADIUS_STEP_MM, BOLT_RADIUS_STEP_MM)
-    offsets = (radii[:, None, None] * _directions(BOLT_DIRECTIONS)).reshape(-1, 2)
-    metal = _sample_across(ct, path, others, s, offsets) >= params.metal_hu
-    reach = (metal.reshape(len(s), len(radii), BOLT_DIRECTIONS) * radii[:, None]).max(axis=1)
-    half = BOLT_DIRECTIONS // 2
-    widths = np.median(reach[:, :half] + reach[:, half:], axis=1)
-
+    """First arc length from which metal thicker than a contact goes on for a bolt's length."""
+    is_thick = (around.inner >= params.metal_hu) & (
+        around.outer >= params.bolt_brightness_ratio * contact_ring_hu
+    )
     steps_needed = int(np.ceil(params.bolt_min_length_mm / params.profile_step_mm))
-    wide = np.concatenate(([0], np.cumsum(widths >= params.bolt_min_diameter_mm)))
-    starts = np.flatnonzero(wide[steps_needed:] - wide[:-steps_needed] == steps_needed)
+    thick = np.concatenate(([0], np.cumsum(is_thick)))
+    starts = np.flatnonzero(thick[steps_needed:] - thick[:-steps_needed] == steps_needed)
     return float(s[starts[0]]) if len(starts) else None

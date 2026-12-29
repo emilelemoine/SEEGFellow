@@ -70,8 +70,10 @@ HUE_START, HUE_SPAN = 0.25, 0.83  # leaves out yellow, which marks unowned spots
 def write_electrode_sheet(ct: Volume, electrode: Electrode, label: str, out: Path) -> None:
     """Four strips along the electrode, deep end left: planes u and v, each plain then marked."""
     path = Path3D(np.array(electrode.path))
-    contact_s, _ = path.project(np.array([c.position for c in electrode.contacts]))
-    start, end = contact_s[0] - SHEET_MARGIN_MM, contact_s[-1] + SHEET_MARGIN_MM
+    positions = np.array([contact.position for contact in electrode.contacts]).reshape(-1, 3)
+    contact_s, _ = path.project(positions)
+    shown = contact_s if len(contact_s) else (0.0, path.length_mm)
+    start, end = shown[0] - SHEET_MARGIN_MM, shown[-1] + SHEET_MARGIN_MM
     block = straighten(ct, path, start, end, SHEET_HALF_WIDTH_MM, SHEET_MM_PER_PX, AIR_HU)
     middle = block.data.shape[1] // 2
     reach = round(SLAB_MM / 2 / SHEET_MM_PER_PX)

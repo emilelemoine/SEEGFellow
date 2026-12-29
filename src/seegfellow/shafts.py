@@ -63,10 +63,42 @@ def resolve_shafts(
             owned[i] = members[np.argsort(paths[i].project(positions[members])[0])]
             enough = len(members) >= MIN_SPOTS_TO_FIT
             paths[i] = fit_path(positions[owned[i]]) if enough else line
+    for i in _return_tips(positions, owned):
+        paths[i] = fit_path(positions[owned[i]])
     return [
         Shaft(seed, path, indices.tolist())
         for seed, path, indices in zip(seeds, paths, owned, strict=True)
     ]
+
+
+def _return_tips(positions: np.ndarray, owned: list[np.ndarray]) -> set[int]:
+    """Move a deepest spot to the shaft whose row it continues; returns the shafts changed.
+
+    A shaft that points at the tip of another takes its first contact, because without that
+    spot the other path ends one contact short of it.
+    """
+    changed: set[int] = set()
+    for i, row in enumerate(owned):
+        if len(row) <= MIN_SPOTS_TO_FIT:
+            continue
+        tip = positions[row[0]]
+        misfits = [
+            float(np.linalg.norm(tip - _next_deeper(positions[row[1:] if j == i else other])))
+            if len(other) >= MIN_SPOTS_TO_FIT
+            else np.inf
+            for j, other in enumerate(owned)
+        ]
+        best = int(np.argmin(misfits))
+        if best == i or misfits[best] > CHAIN_RADIUS_MM:
+            continue
+        owned[i], owned[best] = row[1:], np.concatenate((row[:1], owned[best]))
+        changed |= {i, best}
+    return changed
+
+
+def _next_deeper(row: np.ndarray) -> np.ndarray:
+    """Where a row of positions, deepest first, would have one more contact."""
+    return row[0] + (row[0] - row[2]) / 2
 
 
 def propose_seeds(spots: list[Spot], depth: Volume, params: PlacementParams) -> list[Seed]:
@@ -81,7 +113,7 @@ def propose_seeds(spots: list[Spot], depth: Volume, params: PlacementParams) -> 
         taken[chain] = True
         ends = positions[[chain[0], chain[-1]]]
         end_depths = depths[[chain[0], chain[-1]]]
-        if end_depths.max() < params.min_tip_depth_mm:
+        if depths[chain].max() < params.min_depth_mm:
             continue
         deep = int(np.argmax(end_depths))
         seed = Seed(target=ends[deep], entry=ends[1 - deep], origin="auto")

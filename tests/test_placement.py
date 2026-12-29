@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from seegfellow.contacts import _lobe_spans, place_electrodes
+from seegfellow.contacts import _lobes, place_electrodes
 from seegfellow.model import (
     FLAG_COUNT,
     FLAG_GAP,
@@ -67,7 +67,18 @@ def test_phantom_truth_lies_on_metal():
     assert np.all(unclipped.ct.sample(unclipped.truth[0], fill=0.0) > CLIP_HU)
 
 
-@pytest.mark.parametrize("name", ["straight", "bent", "not_clipped", "spacing_5mm", "high_valleys"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "straight",
+        "bent",
+        "not_clipped",
+        "spacing_5mm",
+        "high_valleys",
+        "solid_core",
+        "touching_bolt",
+    ],
+)
 def test_contacts_within_half_mm_of_truth(name):
     (electrode,), (truth,) = place(name)
 
@@ -130,13 +141,20 @@ def test_facing_electrodes_do_not_count_each_other():
         assert has_true_numbers(electrode, truth)
 
 
+@pytest.mark.parametrize("name", ["solid_core", "touching_bolt"])
+def test_leaving_out_the_bolt_is_no_warning(name):
+    (electrode,), _ = place(name)
+
+    assert electrode.flags == []
+
+
 def test_lobe_with_a_lower_shoulder_has_ends_around_its_metal():
     # An unclipped contact: a 6000 HU shoulder, a dip too shallow to split it, then the peak.
     profile = np.array([4500, 4500, 5200, 6000, 5500, 8000, 8000, 4600, 4500], dtype=float)
 
-    ((start, end),) = _lobe_spans(np.arange(len(profile)), profile, PARAMS)
+    (lobe,) = _lobes(np.arange(len(profile)), profile, profile >= PARAMS.metal_hu, PARAMS)
 
-    assert 4 < start < 5 and 6 < end < 7
+    assert 4 < lobe.span[0] < 5 and 6 < lobe.span[1] < 7
 
 
 def test_spacing_is_estimated_per_electrode():
@@ -144,6 +162,15 @@ def test_spacing_is_estimated_per_electrode():
 
     true_spacings = [e.spacing_mm for e in SCENARIOS["two_spacings"].electrodes]
     np.testing.assert_allclose([e.spacing_mm for e in electrodes], true_spacings, atol=0.1)
+
+
+def test_contact_next_to_a_passing_electrode_keeps_its_number():
+    (touching, _), (truth, _) = place("touching_tip")
+    (passed_by, _), (passed_truth, _) = place("passing_tip")
+
+    assert has_true_numbers(touching, truth)
+    assert touching.flags
+    assert has_true_numbers(passed_by, passed_truth)
 
 
 KNOWN_SILENT = {"merged_in_pairs": "every lobe is merged alike, so none stands out"}

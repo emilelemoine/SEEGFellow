@@ -9,7 +9,7 @@ from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.model import PlacementParams
 from seegfellow.path import Path3D
 from seegfellow.phantom import SCENARIOS, Phantom, PhantomElectrode, make_phantom
-from seegfellow.review_sheet import run_case
+from seegfellow.review_sheet import run_case, write_electrode_sheet
 from seegfellow.shafts import Seed
 from seegfellow.spots import find_spots
 from seegfellow.straighten import straighten
@@ -60,6 +60,36 @@ def test_bent_electrode_is_proposed_once():
     electrodes, _ = propose_electrodes(phantom.ct, PARAMS)
 
     assert [len(electrode.contacts) for electrode in electrodes] == [bent.n_contacts]
+
+
+def test_contact_in_line_with_another_electrode_stays_in_its_own_row():
+    # The longer electrode points at contact 1 of the other, a little off its axis.
+    longer = PhantomElectrode((3.6, 0.6, 0.0), (1.0, 0.0, 0.0), n_contacts=7)
+    other = PhantomElectrode((0.0, 0.0, 0.0), (0.0, -1.0, 0.0), n_contacts=6)
+
+    electrodes, _ = propose_electrodes(make_phantom([longer, other], head=True).ct, PARAMS)
+
+    assert [len(electrode.contacts) for electrode in electrodes] == [7, 6]
+
+
+def test_electrode_with_a_shallow_tip_is_proposed():
+    # Across the head: the tip is as near to the far surface as to the middle.
+    across = PhantomElectrode((-17.0, 0.0, 0.0), (1.0, 0.0, 0.0), n_contacts=8, bolt_mm=8.0)
+
+    electrodes, _ = propose_electrodes(make_phantom([across], head=True).ct, PARAMS)
+
+    assert [len(electrode.contacts) for electrode in electrodes] == [across.n_contacts]
+
+
+def test_electrode_without_separate_contacts_is_kept_with_a_warning(tmp_path):
+    fused = PhantomElectrode((-5.0, 0.0, 0.0), (1.0, 0.0, 0.0), 8, merged=tuple(range(1, 8)))
+    phantom = make_phantom([fused], head=True)
+
+    electrodes, _ = propose_electrodes(phantom.ct, PARAMS)
+
+    assert [bool(electrode.flags) for electrode in electrodes] == [True]
+    write_electrode_sheet(phantom.ct, electrodes[0], "01", tmp_path / "sheet.png")
+    assert (tmp_path / "sheet.png").exists()
 
 
 def test_straight_block_keeps_contacts_on_the_centre_line():

@@ -9,7 +9,7 @@ FLAG_GAP = "gap"  # one or more contacts estimated inside a whole-number gap
 FLAG_MERGED = "merged"  # contacts estimated inside one long blob of metal
 FLAG_UNEVEN = "uneven_spacing"  # a gap that is not a whole number of spacings
 FLAG_COUNT = "count_mismatch"  # typed count differs from what the CT shows
-FLAG_FEW = "few_contacts"  # fewer than 4 contacts
+FLAG_FEW = "few_contacts"  # fewer than 4 contacts, or none
 FLAG_NEAR = "near_other"  # another electrode passes within 2 mm of a contact
 
 Point = tuple[float, float, float]
@@ -25,16 +25,17 @@ class PlacementParams:
     min_chain_spots: int = 4
     max_chain_gap_mm: float = 12.0
     min_span_mm: float = 10.0
-    min_tip_depth_mm: float = 15.0
+    min_depth_mm: float = 15.0  # of the deepest spot of a row
     profile_step_mm: float = 0.1
     profile_radius_mm: float = 1.0
-    min_prominence_hu: float = 300.0
+    ring_radius_mm: float = 1.5  # where contacts differ most from the metal between them
+    min_prominence_hu: float = 60.0
     tip_extension_mm: float = 10.0
     entry_extension_mm: float = 15.0
     merged_length_ratio: float = 1.6
     long_lobe_mm: float = 8.0  # a lobe this long is never a single contact
     bolt_min_length_mm: float = 4.0
-    bolt_min_diameter_mm: float = 3.0
+    bolt_brightness_ratio: float = 1.5  # to a contact, at ring_radius_mm
     unowned_radius_mm: float = 2.0
     whole_gap_tolerance: float = 0.2  # |gap/spacing - round(gap/spacing)| <= this is a whole gap
     near_other_mm: float = 2.0

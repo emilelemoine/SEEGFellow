@@ -17,8 +17,6 @@ BONE_HU = 1000.0
 HEAD_SEMI_AXES_MM = np.array((24.0, 29.0, 22.0))
 SKULL_MM = 4.0
 INNER_BALLS = (((8.0, -5.0, 4.0), 6.0, 10.0), ((-10.0, 9.0, -6.0), 4.0, 70.0))  # centre, radius, HU
-BOLT_DIAMETER_MM = 4.0
-BOLT_OFFSET_MM = 5.0
 WIRE_DIAMETER_MM = 1.0
 WIRE_POINTS = 60
 SUBSAMPLES = 5  # per voxel edge, for the share of a voxel that is metal
@@ -36,7 +34,10 @@ class PhantomElectrode:
     missing: tuple[int, ...] = ()  # contact numbers with no metal
     merged: tuple[int, ...] = ()  # n: the gap between n and n+1 is filled with metal
     extra_gap: tuple[tuple[int, float], ...] = ()  # (n, mm): add mm between n and n+1
-    bolt_mm: float = 0.0  # 4 mm thick rod of this length, 5 mm past the last contact
+    bolt_mm: float = 0.0  # length of a thick rod past the last contact
+    bolt_diameter_mm: float = 4.0
+    bolt_offset_mm: float = 5.0  # from the last contact's centre to the rod
+    core_share: float = 0.0  # metal density of a core from contact 1 to the bolt, 1 = solid
 
     def arc_positions(self) -> np.ndarray:
         """Arc length of every contact centre from contact 1, (n_contacts,)."""
@@ -142,10 +143,13 @@ def _draw_electrode(metal: np.ndarray, affine: np.ndarray, electrode: PhantomEle
     for number in electrode.merged:
         ends = electrode.point(arc[number - 1]), electrode.point(arc[number])
         _draw_rod(metal, affine, *ends, radius)
+    bolt_start = arc[-1] + electrode.bolt_offset_mm
     if electrode.bolt_mm > 0:
-        start = arc[-1] + BOLT_OFFSET_MM
-        ends = electrode.point(start), electrode.point(start + electrode.bolt_mm)
-        _draw_rod(metal, affine, *ends, BOLT_DIAMETER_MM / 2)
+        ends = electrode.point(bolt_start), electrode.point(bolt_start + electrode.bolt_mm)
+        _draw_rod(metal, affine, *ends, electrode.bolt_diameter_mm / 2)
+    if electrode.core_share > 0:
+        ends = electrode.point(0.0), electrode.point(bolt_start)
+        _draw_rod(metal, affine, *ends, radius, electrode.core_share)
 
 
 def _draw_wire(metal: np.ndarray, affine: np.ndarray) -> None:
@@ -161,8 +165,10 @@ def _draw_wire(metal: np.ndarray, affine: np.ndarray) -> None:
         _draw_rod(metal, affine, start - overlap, end + overlap, radius)
 
 
-def _draw_rod(metal, affine, start: np.ndarray, end: np.ndarray, radius: float) -> None:
-    """Raise `metal` to the share of each voxel that lies inside a cylinder."""
+def _draw_rod(
+    metal, affine, start: np.ndarray, end: np.ndarray, radius: float, density: float = 1.0
+) -> None:
+    """Raise `metal` to the share of each voxel that lies inside a cylinder, times `density`."""
     inverse = np.linalg.inv(affine)
     ends = np.stack((start, end)) @ inverse[:3, :3].T + inverse[:3, 3]
     margin = radius * np.linalg.norm(inverse[:3, :3], axis=1) + 1
@@ -182,13 +188,24 @@ def _draw_rod(metal, affine, start: np.ndarray, end: np.ndarray, radius: float) 
     inside = (along >= 0) & (along <= length) & (across_squared <= radius**2)
     blocks = inside.reshape(size[0], SUBSAMPLES, size[1], SUBSAMPLES, size[2], SUBSAMPLES)
     region = tuple(slice(lo, hi) for lo, hi in zip(low, high, strict=True))
-    metal[region] = np.maximum(metal[region], blocks.mean(axis=(1, 3, 5)))
+    metal[region] = np.maximum(metal[region], density * blocks.mean(axis=(1, 3, 5)))
 
 
 STRAIGHT = PhantomElectrode(target=(-14.0, 9.0, -8.0), direction=(1.0, -0.5, 0.4), n_contacts=10)
 BENT = PhantomElectrode(
     target=(-24.0, 18.0, 0.0), direction=(0.8, -0.6, 0.0), n_contacts=18, bend_mm=2.0
 )
+# As in the first real case: the metal between contacts is as bright as the contacts once
+# clipped, and the bolt is hardly thicker than a contact.
+SOLID_CORE = replace(
+    STRAIGHT,
+    target=(-24.0, 14.0, -12.0),
+    core_share=0.3,
+    bolt_mm=10.0,
+    bolt_diameter_mm=2.4,
+    bolt_offset_mm=9.0,
+)
+BLOOMING = {"metal_hu": 60000.0, "blur_sigma_mm": 0.6}
 
 
 def _crossing_pair() -> tuple[PhantomElectrode, PhantomElectrode]:
@@ -204,6 +221,17 @@ def _crossing_pair() -> tuple[PhantomElectrode, PhantomElectrode]:
         for d in directions
     )
     return first, second
+
+
+def _touching_pair(
+    passing_mm: float, has_contact: bool = True
+) -> tuple[PhantomElectrode, PhantomElectrode]:
+    """An electrode, and one passing beside its contact 1, or one spacing past its tip."""
+    tip_mm = -3.5 if has_contact else 0.0
+    return (
+        PhantomElectrode((tip_mm, 0.0, 0.0), (1.0, 0.0, 0.0), n_contacts=8),
+        PhantomElectrode((-3.5, -14.0, passing_mm), (0.0, 1.0, 0.0), n_contacts=9),
+    )
 
 
 SCENARIOS: dict[str, Scenario] = {
@@ -231,6 +259,11 @@ SCENARIOS: dict[str, Scenario] = {
             PhantomElectrode((-3.5, 0.0, 0.0), (-1.0, 0.0, 0.0), n_contacts=8),
         )
     ),
+    "solid_core": Scenario((SOLID_CORE,), BLOOMING),
+    "touching_bolt": Scenario((replace(SOLID_CORE, bolt_offset_mm=2.5),), BLOOMING),
+    "touching_tip": Scenario(_touching_pair(passing_mm=1.2), BLOOMING),
+    "passing_tip": Scenario(_touching_pair(passing_mm=1.2, has_contact=False), BLOOMING),
+    "crossed_tip": Scenario(_touching_pair(passing_mm=0.9), BLOOMING),
     "two_spacings": Scenario(
         (
             PhantomElectrode((-15.0, -8.0, 0.0), (1.0, 0.1, 0.0), n_contacts=10),

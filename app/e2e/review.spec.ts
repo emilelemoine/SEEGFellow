@@ -18,6 +18,11 @@ test('a contact dragged in review is marked as moved, and undo takes it back', a
 
   const marks = page.locator('.contacts td:last-child')
   await expect(marks).toHaveText(['', '', 'm', '', '', ''])
+
+  // Opened again, the view draws the saved contact and not what was dragged.
+  await page.keyboard.press('r')
+  await expect(tick).toHaveCount(0)
+  await page.keyboard.press('r')
   const moved = (await tick.boundingBox())!
   expect(Math.abs(moved.x - box.x - DRAG_PX)).toBeLessThan(1)
   expect(Math.abs(moved.y - box.y)).toBeLessThan(1)

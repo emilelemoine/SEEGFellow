@@ -1,7 +1,8 @@
-import { type MouseEvent, useEffect, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { AlignPanel } from './AlignPanel'
 import { SliceScene } from './nv'
 import { drawMarks } from './marks'
-import { clickSlice, getState, isPlane, setState, useStore } from './store'
+import { clickSlice, ctIsUnaligned, getState, isPlane, setState, useStore } from './store'
 
 /** A press that moved further than this was a drag. */
 const CLICK_SLACK_PX = 3
@@ -14,7 +15,16 @@ export function SliceView() {
   const view = useStore((s) => s.view)
   const isVisible = isPlane(view)
   const base = useStore((s) => s.case?.scans.find((scan) => scan.id === s.shownScan))
-  const overlay = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
+  const over = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
+  const move = useStore((s) => s.unsentMove)
+  const overlay = useMemo(
+    () => (over && move?.scanId === over.id ? { ...over, to_t1: move.matrix } : over),
+    [over, move],
+  )
+  const isAligning = useStore((s) => s.mode === 'align')
+  const isMisplaced = useStore(
+    (s) => ctIsUnaligned(s) && (s.shownScan !== 'ct' || s.overlayScan !== null),
+  )
   const opacity = useStore((s) => s.overlayOpacity)
   const centre = useStore((s) => s.centre)
   const pressed = useRef({ x: 0, y: 0 })
@@ -32,9 +42,10 @@ export function SliceView() {
     if (isPlane(view)) scene?.setPlane(view)
   }, [scene, view])
 
+  useEffect(() => setLoading(true), [scene, base?.file, over?.file])
+
   useEffect(() => {
     if (!scene || !base) return
-    setLoading(true)
     scene
       .show(base, overlay ?? null, opacity)
       .catch(() =>
@@ -82,6 +93,12 @@ export function SliceView() {
         onClick={onClick}
       />
       <canvas ref={marks} className="marks" />
+      {isAligning && <AlignPanel />}
+      {isMisplaced && !isAligning && (
+        <p className="view-warning">
+          The CT is not aligned to the T1. Contacts are not in their true place on this scan.
+        </p>
+      )}
       {loading && <p className="view-note quiet">Loading {base?.name}...</p>}
     </div>
   )

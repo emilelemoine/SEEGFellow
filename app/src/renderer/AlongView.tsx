@@ -23,6 +23,7 @@ import {
 import { startDrawing } from './marks'
 import {
   addContact,
+  ctPlace,
   type BlockData,
   loadBlock,
   moveContact,
@@ -231,7 +232,7 @@ function AlongElectrode({ electrode, size }: { electrode: Electrode; size: Size 
             )}
         </g>
         <SquareFrame rect={layout.ctSquare} name="CT across the path" />
-        <SquareFrame rect={layout.t1Square} name="T1 across the path" />
+        <SquareFrame rect={layout.t1Square} name={loaded.t1 ? 'T1 across the path' : 'T1: align the CT first'} />
         {showMarks && current && (
           <CrossMark rect={layout.ctSquare} at={current.at} halfMm={block.half_width_mm} />
         )}
@@ -330,10 +331,11 @@ function keepInside(point: BlockPoint, block: Block): BlockPoint {
   }
 }
 
-/** The block of this electrode, never of the one before; asked for again when its path changes. */
+/** The block of this electrode, never of the one before; asked for again when it or the CT moves. */
 function useBlock({ id, path }: Electrode): BlockData | null {
   const [loaded, setLoaded] = useState<{ id: string; data: BlockData } | null>(null)
   const pathKey = path.join()
+  const place = useStore(ctPlace)
   useEffect(() => {
     let isCurrent = true
     void loadBlock(id, () => isCurrent).then((data) => {
@@ -342,7 +344,7 @@ function useBlock({ id, path }: Electrode): BlockData | null {
     return () => {
       isCurrent = false
     }
-  }, [id, pathKey])
+  }, [id, pathKey, place])
   return loaded?.id === id ? loaded.data : null
 }
 

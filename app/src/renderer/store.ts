@@ -12,14 +12,18 @@ import type {
   HeadSurface,
   JobEvent,
   JobStarted,
+  Matrix,
+  Placement,
   Point,
+  Scan,
 } from '../shared/protocol'
-import type { Plane } from './nv'
+import { shifted, turned } from './align'
+import type { Plane } from './planes'
 import { distance } from './vector'
 
 export type Sheet = 'new-case' | 'keys'
 export type View = Plane | 'along' | '3d'
-export type Mode = 'browse' | 'add-electrode' | 'review'
+export type Mode = 'browse' | 'add-electrode' | 'align' | 'review'
 export type Labels = 'none' | 'electrodes' | 'contacts'
 
 export interface Job {
@@ -61,6 +65,10 @@ export interface State {
   viewBeforeReview: View
   /** The first of the two clicks that add an electrode. */
   newTarget: Point | null
+  /** The scan that align mode moves. */
+  alignScan: string | null
+  /** A move on the screen that the engine has not been told of yet. */
+  unsentMove: { scanId: string; matrix: Matrix } | null
   labels: Labels
   showMarks: boolean
   jobs: Job[]
@@ -72,6 +80,8 @@ export interface State {
 
 const CLICK_REACH_MM = 2
 const SAME_PLACE_MM = 0.001
+const ALIGN_OPACITY = 0.5
+const KEYS_STILL_MS = 300
 
 /** The view of a case that has just been opened. */
 const FRESH_VIEW = {
@@ -88,6 +98,8 @@ const FRESH_VIEW = {
   mode: 'browse',
   viewBeforeReview: 'axial',
   newTarget: null,
+  alignScan: null,
+  unsentMove: null,
   labels: 'none',
   showMarks: true,
 } satisfies Partial<State>
@@ -135,9 +147,15 @@ async function ask<T>(method: string, params?: unknown): Promise<T | null> {
 
 // Cases
 
-function showCase(opened: Case): void {
+function showCase(opened: Case, isNew = false): void {
   setState({ ...FRESH_VIEW, case: opened, sheet: null, error: null, createError: null })
-  if (!opened.proposed) void findElectrodes()
+  void queueFirstJobs(opened, isNew)
+}
+
+/** In this order: electrodes are found in a CT that is already in its place. */
+async function queueFirstJobs({ proposed }: Case, isNew: boolean): Promise<void> {
+  if (isNew) await alignAutomatically('ct')
+  if (!proposed) await findElectrodes()
 }
 
 export async function createCase(params: NewCaseParams): Promise<void> {
@@ -151,6 +169,7 @@ export async function createCase(params: NewCaseParams): Promise<void> {
 }
 
 export async function openCase(folder: string): Promise<void> {
+  await sendMove()
   const opened = await ask<Case>('case.open', { folder })
   if (opened) showCase(opened)
 }
@@ -161,23 +180,122 @@ export async function pickAndOpenCase(): Promise<void> {
 }
 
 export async function closeCase(): Promise<void> {
+  await sendMove()
   if (await ask('case.close')) setState({ case: null, error: null })
 }
 
 // Scans
 
 export function showScan(id: string): void {
+  leaveAligning()
   const overlayScan = state.overlayScan === id ? null : state.overlayScan
   setState({ shownScan: id, overlayScan })
 }
 
 export function toggleOverlay(id: string): void {
   if (id === state.shownScan) return
+  leaveAligning()
   setState({ overlayScan: state.overlayScan === id ? null : id })
 }
 
 export function changeOverlayOpacity(step: number): void {
   setState({ overlayOpacity: Math.min(1, Math.max(0, state.overlayOpacity + step)) })
+}
+
+// Alignment
+
+export function movingScan({ case: opened, alignScan }: State): Scan | undefined {
+  return opened?.scans.find((scan) => scan.id === alignScan)
+}
+
+/** Shows the T1 with the scan over it, for the keys to move. */
+export function startAligning(id: string): void {
+  setState({
+    mode: 'align',
+    alignScan: id,
+    shownScan: 't1',
+    overlayScan: id,
+    overlayOpacity: ALIGN_OPACITY,
+    view: isPlane(state.view) ? state.view : 'axial',
+    newTarget: null,
+  })
+}
+
+export function leaveAligning(): void {
+  if (state.mode === 'align') setState({ mode: 'browse', alignScan: null })
+}
+
+export function flickMovingScan(): void {
+  setState({ overlayScan: state.overlayScan ? null : state.alignScan })
+}
+
+export function shiftScan(rightMm: number, upMm: number): void {
+  moveScan((matrix, plane) => shifted(matrix, plane, rightMm, upMm))
+}
+
+export function turnScan(degrees: number): void {
+  const { crosshair } = state
+  if (crosshair) moveScan((matrix, plane) => turned(matrix, plane, crosshair, degrees))
+}
+
+let moveTimer: ReturnType<typeof setTimeout> | undefined
+
+function moveScan(change: (matrix: Matrix, plane: Plane) => Matrix): void {
+  const scan = movingScan(state)
+  if (!scan || !isPlane(state.view)) return
+  if (state.unsentMove && state.unsentMove.scanId !== scan.id) void sendMove()
+  const from = state.unsentMove?.scanId === scan.id ? state.unsentMove.matrix : scan.to_t1
+  setState({ unsentMove: { scanId: scan.id, matrix: change(from, state.view) } })
+  clearTimeout(moveTimer)
+  moveTimer = setTimeout(() => void sendMove(), KEYS_STILL_MS)
+}
+
+/** Tells the engine where the keys have put the scan. */
+async function sendMove(): Promise<void> {
+  clearTimeout(moveTimer)
+  const move = state.unsentMove
+  if (!move) return
+  const { scanId: scan_id, matrix: to_t1 } = move
+  const placed = await ask<Placement>('scan.set_matrix', { scan_id, to_t1 })
+  if (placed) takePlacement(placed)
+  if (state.unsentMove === move) setState({ unsentMove: null })
+}
+
+/** Starts from where the scan is, unless it has never been aligned. */
+export async function alignAutomatically(id: string): Promise<void> {
+  retries.set('align', () => void alignAutomatically(id))
+  await sendMove()
+  const scan = state.case?.scans.find((candidate) => candidate.id === id)
+  if (!scan) return
+  const from_current = scan.alignment !== 'identity'
+  await ask<JobStarted>('scan.align', { scan_id: id, from_current })
+}
+
+export async function acceptAlignment(): Promise<void> {
+  const id = state.alignScan
+  await sendMove()
+  const scan = await ask<Scan>('scan.accept_alignment', { scan_id: id })
+  if (!scan || !state.case) return
+  setState({ case: { ...state.case, scans: withScan(scan) } })
+  if (state.alignScan === id) leaveAligning()
+}
+
+function takePlacement({ scan, electrodes }: Placement): void {
+  setElectrodes(electrodes, state.contactNumber, withScan(scan))
+}
+
+function withScan(changed: Scan): Scan[] {
+  return (state.case?.scans ?? []).map((scan) => (scan.id === changed.id ? changed : scan))
+}
+
+export function ctIsUnaligned({ case: opened }: State): boolean {
+  return opened?.scans.some((scan) => scan.kind === 'ct' && scan.alignment === 'identity') ?? false
+}
+
+/** Changes whenever the CT moves, and with it all that was made from it. */
+export function ctPlace({ case: opened }: State): string {
+  const ct = opened?.scans.find((scan) => scan.kind === 'ct')
+  return ct ? `${ct.alignment} ${ct.to_t1.join()}` : ''
 }
 
 // Electrodes
@@ -220,11 +338,11 @@ export function isPlane(view: View): view is Plane {
   return view !== 'along' && view !== '3d'
 }
 
-/** Looking at another plane does not stop adding an electrode; it does end review. */
+/** Looking at another plane does not stop adding or aligning; it does end review. */
 export function showView(view: View): void {
-  const isStillAdding = state.mode === 'add-electrode' && isPlane(view)
-  if (isStillAdding) setState({ view })
-  else setState({ view, mode: 'browse', newTarget: null })
+  const worksInSlices = state.mode === 'add-electrode' || state.mode === 'align'
+  if (worksInSlices && isPlane(view)) setState({ view })
+  else setState({ view, mode: 'browse', newTarget: null, alignScan: null })
 }
 
 /** In review, the whole head takes the place of the strips, or gives it back. */
@@ -238,6 +356,7 @@ export function toggleReview(): void {
     setState({ mode: 'browse', view: state.viewBeforeReview })
     return
   }
+  leaveAligning()
   setState({ mode: 'review', viewBeforeReview: state.view, view: 'along', newTarget: null })
   if (state.electrodeId) return
   const electrodes = state.case?.electrodes ?? []
@@ -258,6 +377,7 @@ export function reviewAndGoOn(): void {
 }
 
 export function startAdding(): void {
+  leaveAligning()
   const view = isPlane(state.view) ? state.view : 'axial'
   setState({ mode: 'add-electrode', newTarget: null, view })
 }
@@ -440,12 +560,16 @@ function afterRenumbering(edit: () => Promise<void>): Promise<void> {
 }
 
 /** Keeps the selection where it still points at something. */
-function setElectrodes(electrodes: Electrode[], contactNumber = state.contactNumber): void {
+function setElectrodes(
+  electrodes: Electrode[],
+  contactNumber = state.contactNumber,
+  scans = state.case?.scans ?? [],
+): void {
   if (!state.case) return
   const selected = electrodes.find((electrode) => electrode.id === state.electrodeId)
   const isContactLeft = selected?.contacts.some((c) => c.number === contactNumber)
   setState({
-    case: { ...state.case, electrodes },
+    case: { ...state.case, electrodes, scans },
     electrodeId: selected?.id ?? null,
     contactNumber: isContactLeft ? contactNumber : null,
   })
@@ -474,6 +598,8 @@ export function handleEvent(event: EngineEvent): void {
   else if (event.state === 'failed') showJobError(event.name, event.error)
   else if (event.state === 'done' && event.name === 'propose') {
     setElectrodes((event.result as ElectrodeList).electrodes)
+  } else if (event.state === 'done' && event.name === 'align') {
+    takePlacement(event.result as Placement)
   }
 }
 
@@ -495,7 +621,7 @@ function jobsAfter(jobs: Job[], event: JobEvent): Job[] {
 function handleCreate(event: JobEvent): void {
   if (event.state === 'queued' || event.state === 'running') return
   setState({ creating: false })
-  if (event.state === 'done') showCase(event.result as Case)
+  if (event.state === 'done') showCase(event.result as Case, true)
   if (event.state !== 'failed') return
   if (state.sheet === 'new-case') setState({ createError: event.error })
   else showJobError(event.name, event.error)

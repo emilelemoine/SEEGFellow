@@ -99,6 +99,11 @@ export interface ElectrodeList {
   electrodes: Electrode[]
 }
 
+/** The answer to every change of a scan's matrix: the electrodes move with the CT. */
+export interface Placement extends ElectrodeList {
+  scan: Scan
+}
+
 interface JobEventBase {
   event: 'job'
   job: string

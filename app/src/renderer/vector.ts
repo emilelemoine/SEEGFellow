@@ -1,4 +1,4 @@
-import type { Point } from '../shared/protocol'
+import type { Matrix, Point } from '../shared/protocol'
 
 type Vector = ArrayLike<number>
 
@@ -16,4 +16,10 @@ export function dot(a: Vector, b: Vector): number {
 
 export function distance(a: Vector, b: Vector): number {
   return Math.hypot(...subtract(a, b))
+}
+
+export function multiply(a: Matrix, b: Matrix): Matrix {
+  return a.map((row) =>
+    row.map((_, column) => row.reduce((sum, value, k) => sum + value * b[k][column], 0)),
+  )
 }

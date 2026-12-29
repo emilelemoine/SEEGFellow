@@ -1,10 +1,9 @@
 /** Every NiiVue call lives here. */
 
 import { DRAG_MODE, NVImage, Niivue, SLICE_TYPE } from '@niivue/niivue'
-import type { Matrix, Point, Scan } from '../shared/protocol'
-import { cross, distance, dot, subtract } from './vector'
-
-export type Plane = 'axial' | 'coronal' | 'sagittal'
+import type { Point, Scan } from '../shared/protocol'
+import { AXES, type Plane } from './planes'
+import { cross, distance, dot, multiply, subtract } from './vector'
 
 export interface CanvasPosition {
   x: number
@@ -18,13 +17,6 @@ const SLICE_TYPES = {
   axial: SLICE_TYPE.AXIAL,
   coronal: SLICE_TYPE.CORONAL,
   sagittal: SLICE_TYPE.SAGITTAL,
-}
-
-/** World axes shown to the right and up, and the one through the slice. */
-const AXES = {
-  axial: { right: 0, up: 1, through: 2 },
-  coronal: { right: 0, up: 2, through: 1 },
-  sagittal: { right: 1, up: 2, through: 0 },
 }
 
 /** Dark enough to tell contacts apart, bright enough to see the skull. */
@@ -137,6 +129,10 @@ export class HeadScene {
   }
 }
 
+function waitingEvents(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve))
+}
+
 function release(nv: Niivue): void {
   const { gl } = nv
   nv.cleanup()
@@ -193,6 +189,7 @@ export class SliceScene {
     const request = ++this.latestShow
     const scans = overlay ? [base, overlay] : [base]
     const images = await Promise.all(scans.map((scan) => this.image(scan)))
+    await waitingEvents() // of the many moves of a held key, only the last is drawn
     if (request !== this.latestShow) return
 
     const position = this.nv.volumes.length > 0 ? this.position() : this.firstCentre
@@ -325,10 +322,4 @@ export class SliceScene {
       zoom,
     ])
   }
-}
-
-function multiply(a: Matrix, b: Matrix): Matrix {
-  return a.map((row) =>
-    row.map((_, column) => row.reduce((sum, value, k) => sum + value * b[k][column], 0)),
-  )
 }

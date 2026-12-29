@@ -427,6 +427,35 @@ button:disabled {
   pointer-events: none;
 }
 
+.align-panel,
+.view-warning {
+  position: absolute;
+  top: 12px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.align-panel {
+  right: 12px;
+  width: 260px;
+}
+
+.align-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.view-warning {
+  left: 50%;
+  color: var(--warning);
+  white-space: nowrap;
+  border-color: var(--warning);
+  transform: translateX(-50%);
+}
+
 /* Side panel */
 
 .side {

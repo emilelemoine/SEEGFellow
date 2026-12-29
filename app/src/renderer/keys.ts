@@ -1,16 +1,21 @@
 /** The single key table and its dispatcher. */
 
 import {
+  acceptAlignment,
   changeOverlayOpacity,
   cycleLabels,
   deleteElectrode,
   deleteSelectedContact,
+  flickMovingScan,
   getState,
+  leaveAligning,
+  type Mode,
   pickAndOpenCase,
   refitElectrode,
   reviewAndGoOn,
   setState,
   shiftNumbers,
+  shiftScan,
   showScan,
   showView,
   showWholeHead,
@@ -21,6 +26,7 @@ import {
   toggleMarks,
   toggleOverlay,
   toggleReview,
+  turnScan,
   undoOrRedo,
 } from './store'
 
@@ -29,7 +35,8 @@ interface Key {
   does: string
   /** Works with no case open. */
   always?: boolean
-  reviewOnly?: boolean
+  /** The only mode it works in; there it comes before the others. */
+  only?: Mode
   match(event: KeyboardEvent): boolean
   run(event: KeyboardEvent): void
 }
@@ -42,6 +49,10 @@ const letter =
   (name: string, withShift = false) =>
   (event: KeyboardEvent) =>
     isPlain(event) && event.shiftKey === withShift && event.key.toLowerCase() === name
+
+/** With Shift or without. */
+const anyLetter = (name: string) => (event: KeyboardEvent) =>
+  isPlain(event) && event.key.toLowerCase() === name
 
 const symbol =
   (...names: string[]) =>
@@ -57,6 +68,24 @@ const command =
 const digit = (event: KeyboardEvent) => /^Digit([1-9])$/.exec(event.code)?.[1]
 
 const OVERLAY_STEP = 0.1
+const SHIFT_MM = { normal: 1, fine: 0.1 }
+const TURN_DEG = { normal: 0.5, fine: 0.1 }
+
+const ARROWS: Record<string, [right: number, up: number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+}
+
+function shiftByArrow({ key, shiftKey }: KeyboardEvent): void {
+  const step = shiftKey ? SHIFT_MM.fine : SHIFT_MM.normal
+  const [right, up] = ARROWS[key]
+  shiftScan(right * step, up * step)
+}
+
+const turnBy = (direction: 1 | -1) => (event: KeyboardEvent) =>
+  turnScan(direction * (event.shiftKey ? TURN_DEG.fine : TURN_DEG.normal))
 
 /** Enter still presses a focused button, apart from the electrode's own name. */
 function isEnterToRename(event: KeyboardEvent): boolean {
@@ -93,6 +122,7 @@ function refitFromScratch(): void {
 
 function leave(): void {
   if (getState().sheet) setState({ sheet: null, createError: null })
+  else if (getState().mode === 'align') leaveAligning()
   else stopAdding()
 }
 
@@ -193,37 +223,72 @@ export const KEYS: Key[] = [
   {
     show: '-',
     does: 'Review: every number of this electrode down by one',
-    reviewOnly: true,
+    only: 'review',
     match: symbol('-'),
     run: () => void shiftNumbers(-1),
   },
   {
     show: '=',
     does: 'Review: every number of this electrode up by one',
-    reviewOnly: true,
+    only: 'review',
     match: symbol('='),
     run: () => void shiftNumbers(1),
   },
   {
     show: 'F',
     does: 'Review: measure again, keeping contacts changed by hand',
-    reviewOnly: true,
+    only: 'review',
     match: letter('f'),
     run: refit,
   },
   {
     show: 'Shift+F',
     does: 'Review: measure again and discard changes by hand',
-    reviewOnly: true,
+    only: 'review',
     match: letter('f', true),
     run: refitFromScratch,
   },
   {
     show: 'Space',
     does: 'Review: mark as reviewed and go to the next electrode',
-    reviewOnly: true,
+    only: 'review',
     match: symbol(' '),
     run: reviewAndGoOn,
+  },
+  {
+    show: 'Arrows',
+    does: 'Align: move the scan 1 mm; with Shift 0.1 mm',
+    only: 'align',
+    match: symbol(...Object.keys(ARROWS)),
+    run: shiftByArrow,
+  },
+  {
+    show: 'Q',
+    does: 'Align: turn the scan 0.5 degree to the left; with Shift 0.1',
+    only: 'align',
+    match: anyLetter('q'),
+    run: turnBy(1),
+  },
+  {
+    show: 'W',
+    does: 'Align: turn the scan 0.5 degree to the right; with Shift 0.1',
+    only: 'align',
+    match: anyLetter('w'),
+    run: turnBy(-1),
+  },
+  {
+    show: 'X',
+    does: 'Align: hide the scan, and show it again',
+    only: 'align',
+    match: letter('x'),
+    run: flickMovingScan,
+  },
+  {
+    show: 'Enter',
+    does: 'Align: accept',
+    only: 'align',
+    match: symbol('Enter'),
+    run: () => void acceptAlignment(),
   },
   {
     show: 'Ctrl/Cmd+Z',
@@ -251,7 +316,7 @@ export const KEYS: Key[] = [
     match: command('o'),
     run: () => void pickAndOpenCase(),
   },
-  { show: 'Esc', does: 'Stop adding, or close a sheet', always: true, match: symbol('Escape'), run: leave },
+  { show: 'Esc', does: 'Stop adding or aligning, or close a sheet', always: true, match: symbol('Escape'), run: leave },
   {
     show: '?',
     does: 'Show these keys',
@@ -283,10 +348,10 @@ function isTyping(event: KeyboardEvent): boolean {
 export function handleKey(event: KeyboardEvent): void {
   if (isTyping(event)) return
   const { case: opened, sheet, mode } = getState()
-  const key = KEYS.find((candidate) => candidate.match(event))
+  const matching = KEYS.filter((key) => key.match(event) && (!key.only || key.only === mode))
+  const key = matching.find((candidate) => candidate.only) ?? matching[0]
   if (!key) return
   if (!key.always && (!opened || sheet)) return
-  if (key.reviewOnly && mode !== 'review') return
   event.preventDefault()
   key.run(event)
 }

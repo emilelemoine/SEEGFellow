@@ -1,7 +1,17 @@
+import type { MouseEvent } from 'react'
 import type { Scan } from '../shared/protocol'
 import { CaseMenu } from './CaseMenu'
 import { GearMenu } from './GearMenu'
-import { showScan, showView, showWholeHead, toggleOverlay, toggleReview, useStore, type View } from './store'
+import {
+  showScan,
+  showView,
+  showWholeHead,
+  startAligning,
+  toggleOverlay,
+  toggleReview,
+  useStore,
+  type View,
+} from './store'
 
 const VIEWS: { key: string; view: View; title: string }[] = [
   { key: 'A', view: 'axial', title: 'Axial' },
@@ -63,6 +73,10 @@ export function TopBar() {
 function ScanChip({ scan }: { scan: Scan }) {
   const isShown = useStore((s) => s.shownScan === scan.id)
   const isOverlay = useStore((s) => s.overlayScan === scan.id)
+  const checkAlignment = (event: MouseEvent) => {
+    event.stopPropagation()
+    startAligning(scan.id)
+  }
   return (
     <button
       className={isOverlay ? 'chip overlay' : 'chip'}
@@ -71,7 +85,9 @@ function ScanChip({ scan }: { scan: Scan }) {
       onClick={(event) => (event.shiftKey ? toggleOverlay(scan.id) : showScan(scan.id))}
     >
       {scan.name}
-      {!scan.alignment_checked && <span className="amber-dot" title="Alignment not accepted" />}
+      {!scan.alignment_checked && (
+        <span className="amber-dot" title="Alignment not accepted" onClick={checkAlignment} />
+      )}
     </button>
   )
 }

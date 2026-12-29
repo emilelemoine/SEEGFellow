@@ -3,10 +3,61 @@
 import io
 import json
 import os
+import queue
 import sys
+import threading
+import time
+from itertools import groupby
 
+import pytest
+
+from seegfellow.jobs import JobRunner
 from seegfellow.phantom import make_phantom_case
 from seegfellow.server import Server, claim_protocol_stream
+
+JOB_SECONDS = 0.2
+LONG_JOB_SECONDS = 60.0
+WAIT_SECONDS = 30.0
+
+
+class Wire(queue.Queue):
+    """Stands in for the protocol stream and keeps each message."""
+
+    def write(self, line: str) -> None:
+        self.put(json.loads(line))
+
+    def flush(self) -> None:
+        pass
+
+
+@pytest.fixture
+def wire() -> Wire:
+    return Wire()
+
+
+@pytest.fixture
+def server(wire):
+    server = Server(None, wire)
+    yield server
+    server.jobs.shutdown()
+
+
+def nap(seconds: float, progress) -> dict:
+    """A job that sleeps in short steps."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        progress(0.5, "Sleeping")
+        time.sleep(0.02)
+    return {"slept": seconds}
+
+
+def events_until(events: queue.Queue, job: str, state: str) -> list[dict]:
+    """Every event up to the one that puts `job` in `state`."""
+    seen = []
+    while not seen or (seen[-1]["job"], seen[-1]["state"]) != (job, state):
+        seen.append(events.get(timeout=WAIT_SECONDS))
+        assert state == "failed" or seen[-1]["state"] != "failed", seen[-1]
+    return seen
 
 
 def call(server: Server, method: str, **params):
@@ -47,12 +98,69 @@ def test_writes_to_descriptor_1_do_not_reach_the_protocol_stream(capfd, monkeypa
     assert "from python" in captured.err
 
 
-def test_case_reopens_identical(tmp_path):
+def test_case_reopens_identical(tmp_path, server, wire):
     make_phantom_case(tmp_path / "demo")
-    server = Server(None, io.StringIO())
+    scans = {scan: str(tmp_path / "demo" / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
 
-    first = call(server, "case.open", folder=str(tmp_path / "demo"))
+    job = call(server, "case.create", folder=str(tmp_path / "made"), name="Made", **scans)["job"]
+    created = events_until(wire, job, "done")[-1]["result"]
     call(server, "case.close")
 
-    assert [scan["id"] for scan in first["scans"]] == ["t1", "ct"]
-    assert call(server, "case.open", folder=str(tmp_path / "demo")) == first
+    assert [scan["id"] for scan in created["scans"]] == ["t1", "ct"]
+    assert call(server, "case.open", folder=str(tmp_path / "made")) == created
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "demo",
+        "demo-labels.nii.gz",
+        "made",
+    ]
+
+
+def test_cancelled_job_leaves_the_case_unchanged(tmp_path, server, wire):
+    make_phantom_case(tmp_path / "demo")
+    call(server, "case.open", folder=str(tmp_path / "demo"))
+    case_file = tmp_path / "demo" / "case.json"
+    before = case_file.read_bytes()
+    calls = []
+
+    job = server.jobs.submit(
+        "nap",
+        nap,
+        prepare=lambda: (LONG_JOB_SECONDS,),
+        on_done=lambda result: calls.append("on_done") or result,
+        cleanup=lambda: calls.append("cleanup"),
+    )
+    events_until(wire, job, "running")
+    call(server, "job.cancel", job=job)
+    events_until(wire, job, "cancelled")
+    call(server, "case.close")  # waits for the job to be gone
+
+    assert calls == ["cleanup"]
+    assert case_file.read_bytes() == before
+
+
+def test_jobs_run_one_at_a_time_in_order():
+    events = queue.Queue()
+    runner = JobRunner(events.put, threading.RLock())
+
+    jobs = [runner.submit("nap", nap, lambda: (JOB_SECONDS,), dict) for _ in range(3)]
+    seen = events_until(events, jobs[-1], "done")
+    runner.shutdown()
+
+    assert [event["job"] for event in seen if event["state"] == "done"] == jobs
+    active = [event["job"] for event in seen if event["state"] != "queued"]
+    assert [job for job, _ in groupby(active)] == jobs
+
+
+def test_job_arguments_are_built_when_it_starts():
+    events = queue.Queue()
+    runner = JobRunner(events.put, threading.RLock())
+    stored = {"seconds": 0.0}
+
+    runner.submit(
+        "first", nap, lambda: (JOB_SECONDS,), lambda result: stored.update(seconds=0.1) or {}
+    )
+    second = runner.submit("second", nap, lambda: (stored["seconds"],), dict)
+    result = events_until(events, second, "done")[-1]["result"]
+    runner.shutdown()
+
+    assert result == {"slept": 0.1}

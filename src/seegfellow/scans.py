@@ -25,6 +25,7 @@ MIN_AIR_SHARE = 0.02
 MIN_METAL_HU = 1500.0
 
 UNREADABLE = "This file could not be read as a NIfTI scan."
+UNREADABLE_DICOM = "The DICOM files in this folder could not be read as one scan."
 NOT_3D = "This file does not hold a single 3-D image."
 NO_POSITIONS = (
     "This series does not say where its slices are. "
@@ -85,7 +86,10 @@ def _read_dicom(folder: Path) -> Volume:
         raise InvalidScan(f"This folder holds {len(series)} series. Choose a folder with one.")
 
     reader.SetFileNames(_in_slice_order(next(iter(series.values()))))
-    image = reader.Execute()
+    try:
+        image = reader.Execute()
+    except RuntimeError as error:
+        raise InvalidScan(UNREADABLE_DICOM) from error
     affine = np.eye(4)
     affine[:3, :3] = np.reshape(image.GetDirection(), (3, 3)) * image.GetSpacing()
     affine[:3, 3] = image.GetOrigin()

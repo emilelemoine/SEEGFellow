@@ -7,16 +7,19 @@ import inspect
 import io
 import json
 import os
+import shutil
 import sys
 import threading
 import traceback
+import uuid
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
 from seegfellow import __version__
-from seegfellow.case import CaseError, CaseStore, NotFound
-from seegfellow.jobs import JobError
+from seegfellow.case import CaseError, CaseStore, NotFound, Scan, require_free
+from seegfellow.jobs import JobError, JobRunner
+from seegfellow.scans import InvalidScan, check_ct, import_scan
 
 PROTOCOL_VERSION = 1
 STDOUT_FD = 1
@@ -40,10 +43,13 @@ class Server:
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()  # held while the case is read or changed
         self._store: CaseStore | None = None
+        self.jobs = JobRunner(self._write, self._lock)
         self._methods: dict[str, Callable[..., Any]] = {
             "ping": self._ping,
+            "case.create": self._case_create,
             "case.open": self._case_open,
             "case.close": self._case_close,
+            "job.cancel": self._job_cancel,
         }
 
     def handle(self, request: dict) -> dict:
@@ -63,7 +69,7 @@ class Server:
             return {"id": request_id, "error": JobError("internal", message).to_json()}
 
     def serve(self, lines: Iterable[str]) -> None:
-        """Answer every line until the input ends."""
+        """Answer every line until the input ends, then cancel the jobs that are left."""
         for line in lines:
             try:
                 request = json.loads(line)
@@ -72,6 +78,7 @@ class Server:
                 self._write({"id": None, "error": error.to_json()})
                 continue
             self._write(self.handle(request))
+        self.jobs.shutdown()
 
     def _write(self, message: dict) -> None:
         with self._out_lock:
@@ -95,12 +102,40 @@ class Server:
     def _ping(self) -> dict:
         return {"engine_version": __version__, "protocol": PROTOCOL_VERSION}
 
+    def _case_create(self, folder: str, name: str, t1: str, ct: str) -> dict:
+        case_folder = Path(folder)
+        require_free(case_folder)
+        self.jobs.cancel_all()
+        partial = case_folder.with_name(f".{case_folder.name}-{uuid.uuid4().hex}")
+
+        def on_done(_: dict) -> dict:
+            if case_folder.exists():
+                case_folder.rmdir()  # empty; Windows does not rename onto a folder
+            partial.rename(case_folder)
+            self._store = CaseStore.open(case_folder)
+            return self._case_json()
+
+        job = self.jobs.submit(
+            "create",
+            import_case,
+            prepare=lambda: (partial, name, Path(t1), Path(ct)),
+            on_done=on_done,
+            cleanup=lambda: shutil.rmtree(partial, ignore_errors=True),
+        )
+        return {"job": job}
+
     def _case_open(self, folder: str) -> dict:
+        self.jobs.cancel_all()
         self._store = CaseStore.open(Path(folder))
         return self._case_json()
 
     def _case_close(self) -> dict:
+        self.jobs.cancel_all()
         self._store = None
+        return {}
+
+    def _job_cancel(self, job: str) -> dict:
+        self.jobs.cancel(job)  # a job that has just ended is no error
         return {}
 
     def _open_store(self) -> CaseStore:
@@ -111,6 +146,28 @@ class Server:
     def _case_json(self) -> dict:
         store = self._open_store()
         return {**store.data.to_json(), "folder": str(store.folder)}
+
+
+def import_case(
+    folder: Path, name: str, t1: Path, ct: Path, progress: Callable[[float, str], None]
+) -> dict:
+    """Job: write a new case with its two scans."""
+    store = CaseStore.create(folder, name)
+    sources = (
+        (0.0, t1, Scan.unaligned("t1", "T1", "t1")),
+        (0.3, ct, Scan.unaligned("ct", "CT", "ct")),
+    )
+    for fraction, source, scan in sources:
+        progress(fraction, f"Importing the {scan.name}")
+        try:
+            volume = import_scan(source, folder / scan.file)
+            if scan.kind == "ct":
+                check_ct(volume)
+        except InvalidScan as error:
+            raise JobError("invalid_scan", str(error), field=scan.id) from error
+        store.data.scans.append(scan)
+    store.save()
+    return {}
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -17,6 +17,9 @@ import { RecentCases } from './recent'
 
 const WINDOW = { width: 1400, height: 900, minWidth: 1100, minHeight: 700 }
 
+/** Tests only: the answer to every folder dialog. */
+const TEST_CASE = process.env.SEEGFELLOW_OPEN_CASE
+
 let engine: EngineClient
 let caseFolder: string | null = null
 
@@ -124,7 +127,10 @@ app.whenReady().then(() => {
   ipcMain.handle('pick-file', () =>
     pick({ properties: ['openFile'], filters: [{ name: 'NIfTI', extensions: ['nii', 'gz'] }] }),
   )
-  ipcMain.handle('pick-folder', () => pick({ properties: ['openDirectory', 'createDirectory'] }))
+  ipcMain.handle(
+    'pick-folder',
+    () => TEST_CASE ?? pick({ properties: ['openDirectory', 'createDirectory'] }),
+  )
   ipcMain.handle('recent-cases', () => recent.list())
   setMenu()
   createWindow()

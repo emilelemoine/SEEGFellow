@@ -6,3 +6,9 @@ __pycache__/
 /sample_data/
 .DS_Store
 .worktrees/
+/models/
+/dist/
+/build/
+/release/
+node_modules/
+app/out/

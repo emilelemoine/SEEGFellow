@@ -1,7 +1,39 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { test } from './app'
 
 const JOBS_TIMEOUT_MS = 40_000
+/** Of the brain's width. Left in the T1's own space, the brain is off by several times this. */
+const MAX_OFFSET = 0.07
+
+/** How far the middle of all electrodes is from that of the brain, as a share of its width. */
+async function electrodesOffset(page: Page): Promise<number> {
+  const picture = (await page.locator('.overview').screenshot()).toString('base64')
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const { data } = context.getImageData(0, 0, image.width, image.height)
+    const brain = { x: 0, y: 0, count: 0, left: Infinity, right: 0 }
+    const marks = { x: 0, y: 0, count: 0 }
+    for (let at = 0; at < data.length; at += 4) {
+      const [r, g, b] = data.subarray(at, at + 3)
+      const [x, y] = [(at / 4) % image.width, Math.floor(at / 4 / image.width)]
+      const isColoured = Math.max(r, g, b) - Math.min(r, g, b) > 60
+      if (!isColoured && r < 25) continue
+      const part = isColoured ? marks : brain
+      part.x += x
+      part.y += y
+      part.count += 1
+      if (isColoured) continue
+      brain.left = Math.min(brain.left, x)
+      brain.right = Math.max(brain.right, x)
+    }
+    const across = marks.x / marks.count - brain.x / brain.count
+    const down = marks.y / marks.count - brain.y / brain.count
+    return Math.hypot(across, down) / (brain.right - brain.left)
+  }, picture)
+}
 
 test('imported regions name the contacts and give a brain once the T1 is aligned', async ({ page, app, demo }) => {
   await expect(page.locator('.row')).toHaveCount(4, { timeout: JOBS_TIMEOUT_MS })
@@ -26,6 +58,7 @@ test('imported regions name the contacts and give a brain once the T1 is aligned
   await page.keyboard.press('d')
   await expect(page.locator('.overview')).toBeVisible()
   await expect(hint).toHaveCount(0)
+  await expect.poll(() => electrodesOffset(page)).toBeLessThan(MAX_OFFSET)
 
   const regionOf4 = page.locator('.contacts td:nth-child(2)').nth(3)
   await expect(regionOf4).toHaveText('right cerebral white matter')

@@ -1,6 +1,11 @@
-import { findElectrodes } from './store'
+import { findElectrodes, findRegions, pickAndImportRegions } from './store'
 
 const MENU_ID = 'gear-menu'
+const ITEMS = [
+  { label: 'Find electrodes', run: findElectrodes },
+  { label: 'Import a segmentation file...', run: pickAndImportRegions },
+  { label: 'Run brain regions', run: findRegions },
+]
 
 export function GearMenu() {
   return (
@@ -9,13 +14,16 @@ export function GearMenu() {
         Settings
       </button>
       <div id={MENU_ID} popover="auto" className="menu menu-right">
-        <button
-          popoverTarget={MENU_ID}
-          popoverTargetAction="hide"
-          onClick={() => void findElectrodes()}
-        >
-          Find electrodes
-        </button>
+        {ITEMS.map(({ label, run }) => (
+          <button
+            key={label}
+            popoverTarget={MENU_ID}
+            popoverTargetAction="hide"
+            onClick={() => void run()}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </>
   )

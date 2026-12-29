@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 import type {
+  Anatomy,
   Block,
   Case,
   Contact,
@@ -39,6 +40,7 @@ export interface Job {
 export interface ShownError {
   message: string
   retry: (() => void) | null
+  offersImport?: boolean
 }
 
 export interface NewCaseParams {
@@ -86,6 +88,7 @@ const CLICK_REACH_MM = 2
 const SAME_PLACE_MM = 0.001
 const ALIGN_OPACITY = 0.5
 const KEYS_STILL_MS = 300
+const NO_MODELS = 'no_models'
 
 /** The view of a case that has just been opened. */
 const FRESH_VIEW = {
@@ -145,7 +148,8 @@ async function ask<T>(method: string, params?: unknown): Promise<T | null> {
   try {
     return await window.seeg.request<T>(method, params)
   } catch (error) {
-    setState({ error: { message: (error as EngineError).message, retry: null } })
+    const { code, message } = error as EngineError
+    setState({ error: { message, retry: null, offersImport: code === NO_MODELS } })
     return null
   }
 }
@@ -159,7 +163,9 @@ function showCase(opened: Case, isNew = false): void {
 
 async function queueFirstJobs({ proposed }: Case, isNew: boolean): Promise<void> {
   if (!proposed) await findElectrodes()
-  if (isNew) await alignAutomatically('t1')
+  if (!isNew) return
+  await alignAutomatically('t1')
+  await findRegions()
 }
 
 export async function createCase(params: NewCaseParams): Promise<void> {
@@ -454,16 +460,26 @@ async function addEnd(point: Point): Promise<void> {
   selectElectrode(added.id)
 }
 
-function selectNearest(point: Point): void {
-  const contacts = (state.case?.electrodes ?? [])
-    .filter((electrode) => !state.hidden.has(electrode.id))
+/** The nearest contact in reach of the point, on an electrode that is not hidden. */
+function contactNear({ case: opened, hidden }: State, point: Point) {
+  const contacts = (opened?.electrodes ?? [])
+    .filter((electrode) => !hidden.has(electrode.id))
     .flatMap(({ id, contacts }) =>
       contacts.map((contact) => ({ id, contact, mm: distance(contact.position, point) })),
     )
     .filter(({ mm }) => mm <= CLICK_REACH_MM)
-  if (contacts.length === 0 || !state.showMarks) return
-  const nearest = contacts.reduce((best, other) => (other.mm < best.mm ? other : best))
-  selectContactOf(nearest.id, nearest.contact)
+  if (contacts.length === 0) return null
+  return contacts.reduce((best, other) => (other.mm < best.mm ? other : best))
+}
+
+function selectNearest(point: Point): void {
+  const nearest = state.showMarks ? contactNear(state, point) : null
+  if (nearest) selectContactOf(nearest.id, nearest.contact)
+}
+
+export function regionAtCrosshair(current: State): string {
+  const { crosshair } = current
+  return (crosshair && contactNear(current, crosshair)?.contact.region) ?? ''
 }
 
 export function selectContactOf(id: string, contact: Contact): void {
@@ -493,6 +509,21 @@ export function toggleHidden(id: string): void {
 export async function findElectrodes(): Promise<void> {
   retries.set('propose', () => void findElectrodes())
   await ask<JobStarted>('electrodes.propose')
+}
+
+export async function findRegions(): Promise<void> {
+  retries.set('regions', () => void findRegions())
+  await ask<JobStarted>('segmentation.run')
+}
+
+export async function pickAndImportRegions(): Promise<void> {
+  const path = await window.seeg.pickFile()
+  if (path) await importRegions(path)
+}
+
+async function importRegions(path: string): Promise<void> {
+  retries.set('import_regions', () => void importRegions(path))
+  await ask<JobStarted>('segmentation.import', { path })
 }
 
 export type ElectrodeChange = Partial<
@@ -648,15 +679,31 @@ export function handleEvent(event: EngineEvent): void {
   setState({ jobs: jobsAfter(state.jobs, event) })
   if (event.name === 'create') handleCreate(event)
   else if (event.state === 'failed') showJobError(event.name, event.error)
-  else if (event.state === 'done' && event.name === 'propose') {
-    setElectrodes((event.result as ElectrodeList).electrodes)
-  } else if (event.state === 'done' && event.name === 'align') {
-    const placed = event.result as Placement
-    if (state.unsentMove?.scanId === placed.scan_id) setState({ unsentMove: null })
-    takePlacement(placed)
-  } else if (event.state === 'done' && event.name === 'add_scan' && state.case) {
-    const scans = [...state.case.scans, event.result as Scan]
-    setState({ case: { ...state.case, scans } })
+  else if (event.state === 'done') takeResult(event.name, event.result)
+}
+
+function takeResult(name: string, result: unknown): void {
+  switch (name) {
+    case 'propose':
+      setElectrodes((result as ElectrodeList).electrodes)
+      break
+    case 'align': {
+      const placed = result as Placement
+      if (state.unsentMove?.scanId === placed.scan_id) setState({ unsentMove: null })
+      takePlacement(placed)
+      break
+    }
+    case 'add_scan':
+      if (!state.case) return
+      setState({ case: { ...state.case, scans: [...state.case.scans, result as Scan] } })
+      break
+    case 'regions':
+    case 'import_regions':
+    case 'surfaces': {
+      const { segmentation, surfaces, electrodes } = result as Anatomy
+      if (state.case) setState({ case: { ...state.case, segmentation, surfaces } })
+      setElectrodes(electrodes)
+    }
   }
 }
 
@@ -685,5 +732,7 @@ function handleCreate(event: JobEvent): void {
 }
 
 function showJobError(name: string, error: EngineError): void {
-  setState({ error: { message: error.message, retry: retries.get(name) ?? null } })
+  const { message } = error
+  const retry = retries.get(name) ?? null
+  setState({ error: { message, retry, offersImport: name === 'regions' } })
 }

@@ -46,14 +46,25 @@ export interface Electrode {
   touched: boolean
 }
 
+export interface Segmentation {
+  file: string
+  source: 'synthseg' | 'imported'
+}
+
+/** Files of the two brain surfaces, in the T1's own space. */
+export interface Surfaces {
+  lh: string
+  rh: string
+}
+
 export interface Case {
   folder: string
   schema: number
   name: string
   scans: Scan[]
   electrodes: Electrode[]
-  segmentation: { file: string; source: 'synthseg' | 'imported' } | null
-  surfaces: { lh: string; rh: string } | null
+  segmentation: Segmentation | null
+  surfaces: Surfaces | null
   next_electrode: number
   next_scan: number
   proposed: boolean
@@ -109,6 +120,12 @@ export interface JobStarted {
 
 export interface ElectrodeList {
   electrodes: Electrode[]
+}
+
+/** What the jobs that find, import or draw brain regions give. */
+export interface Anatomy extends ElectrodeList {
+  segmentation: Segmentation
+  surfaces: Surfaces
 }
 
 /** The answer to a change of one scan's matrix. Scans aligned to the T1 move with it. */

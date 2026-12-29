@@ -1,4 +1,4 @@
-import { cancelJob, useStore } from './store'
+import { cancelJob, regionAtCrosshair, useStore } from './store'
 
 export function StatusBar() {
   return (
@@ -12,6 +12,7 @@ export function StatusBar() {
 
 function Position() {
   const crosshair = useStore((s) => s.crosshair)
+  const region = useStore(regionAtCrosshair)
   if (!crosshair) return null
   const [right, anterior, superior] = crosshair.map((mm) => mm.toFixed(1))
   return (
@@ -19,6 +20,7 @@ function Position() {
       <span>R {right}</span>
       <span>A {anterior}</span>
       <span>S {superior}</span>
+      <span>{region}</span>
     </span>
   )
 }

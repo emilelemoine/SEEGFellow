@@ -11,7 +11,10 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests",
-    "e2e": "electron-vite build && playwright test"
+    "e2e": "electron-vite build && playwright test",
+    "models": "node -e \"fs.mkdirSync('../models', { recursive: true })\"",
+    "engine": "uv run --directory .. --frozen pyinstaller packaging/engine.spec --noconfirm",
+    "dist": "npm run models && npm run engine && electron-vite build && electron-builder --publish never"
   },
   "dependencies": {
     "@niivue/niivue": "0.69.0",

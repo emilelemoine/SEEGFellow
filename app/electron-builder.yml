@@ -1,0 +1,20 @@
+appId: org.seegfellow.app
+productName: SEEGFellow
+directories:
+  output: ../release
+files:
+  - out/main
+  - out/preload
+  - out/renderer
+extraResources:
+  - from: ../dist/seegfellow-engine
+    to: engine
+  - from: ../models
+    to: models
+mac:
+  target:
+    - target: zip
+      arch: arm64
+  identity: "-"
+  # An ad-hoc signature has no team, and the hardened runtime refuses Electron's framework then.
+  hardenedRuntime: false

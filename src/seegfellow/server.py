@@ -42,6 +42,7 @@ from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
 from seegfellow.straighten import straighten
 from seegfellow.surface import save_surface, surface_of
+from seegfellow.synthseg import require_models, segment, usable_threads
 from seegfellow.volume import Volume, load_volume, save_volume
 
 PROTOCOL_VERSION = 1
@@ -54,6 +55,8 @@ HEAD_FILE = "derived/head.gii"
 SEGMENTATION_FILE = "anatomy/segmentation.nii.gz"
 SURFACE_FILES = {"lh": "derived/lh.gii", "rh": "derived/rh.gii"}
 HEAD_BLUR_VOXELS = 1.0
+SYNTHSEG_FOLDER = "synthseg"  # in the models folder
+NO_MODELS = "Brain region models are not installed in this copy of the app."
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
 T1_BRIGHT_PERCENTILE = 99.5  # shown at T1_BRIGHT in the block, whatever the scanner's scale
@@ -111,6 +114,7 @@ class Server:
             "contact.add": self._contact_add,
             "contact.delete": self._contact_delete,
             "segmentation.import": self._segmentation_import,
+            "segmentation.run": self._segmentation_run,
             "undo": self._undo,
             "redo": self._redo,
         }
@@ -437,6 +441,16 @@ class Server:
         job = self._submit_segmentation("import_regions", import_segmentation, Path(path))
         return {"job": job}
 
+    def _segmentation_run(self) -> dict:
+        store = self._case().store
+        models = (self._models_dir or Path()) / SYNTHSEG_FOLDER
+        try:
+            require_models(models)
+        except FileNotFoundError as error:
+            raise JobError("no_models", NO_MODELS) from error
+        t1 = store.folder / store.scan("t1").file
+        return {"job": self._submit_segmentation("regions", run_synthseg, t1, models)}
+
     def _submit_segmentation(
         self, name: str, target: Callable[..., dict], source: Path, *args: Any
     ) -> str:
@@ -633,9 +647,20 @@ def import_segmentation(source: Path, folder: Path, progress: Callable[[float, s
     return {"source": "imported"}
 
 
+def run_synthseg(
+    t1: Path, folder: Path, models: Path, progress: Callable[[float, str], None]
+) -> dict:
+    """Job: find the brain regions of the T1, and make the brain surfaces from them."""
+    folder.mkdir()
+    file = folder / Path(SEGMENTATION_FILE).name
+    save_volume(segment(load_volume(t1), models, usable_threads(), progress), file)
+    make_surfaces(file, folder, progress)
+    return {"source": "synthseg"}
+
+
 def make_surfaces(segmentation: Path, folder: Path, progress: Callable[[float, str], None]) -> dict:
     """Job: the surface of each hemisphere of a segmentation."""
-    progress(0.5, "Making the brain surfaces")
+    progress(0.95, "Making the brain surfaces")
     folder.mkdir(exist_ok=True)
     hemisphere_surfaces(load_volume(segmentation), folder)
     return {}

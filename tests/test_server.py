@@ -429,6 +429,15 @@ def test_a_scan_is_refused_as_a_segmentation(case_folder, server, wire):
     assert sorted(path.name for path in case_folder.iterdir()) == ["case.json", "scans"]
 
 
+def test_regions_without_models_are_refused_and_no_job_is_queued(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+
+    reply = server.handle({"id": 1, "method": "segmentation.run"})
+
+    assert reply["error"]["code"] == "no_models"
+    assert wire.empty()
+
+
 def test_head_surface_surrounds_every_contact(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     contacts = np.vstack([positions(electrode) for electrode in propose(server, wire)])

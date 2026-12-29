@@ -4,11 +4,13 @@ import io
 import json
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
 from itertools import groupby
 
+import numpy as np
 import pytest
 
 from seegfellow.jobs import JobRunner
@@ -42,6 +44,19 @@ def server(wire):
     server.jobs.shutdown()
 
 
+@pytest.fixture(scope="session")
+def demo_case(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("cases") / "demo"
+    make_phantom_case(folder)
+    return folder
+
+
+@pytest.fixture
+def case_folder(demo_case, tmp_path):
+    """A copy of the demo case that the test may change."""
+    return shutil.copytree(demo_case, tmp_path / "demo")
+
+
 def nap(seconds: float, progress) -> dict:
     """A job that sleeps in short steps."""
     end = time.monotonic() + seconds
@@ -61,10 +76,19 @@ def events_until(events: queue.Queue, job: str, state: str) -> list[dict]:
 
 
 def call(server: Server, method: str, **params):
-    """The result of one request, which must succeed."""
-    reply = server.handle({"id": 1, "method": method, "params": params})
+    """The result of one request, which must succeed, as the app would read it."""
+    reply = json.loads(json.dumps(server.handle({"id": 1, "method": method, "params": params})))
     assert "error" not in reply, reply
     return reply["result"]
+
+
+def propose(server: Server, wire: Wire) -> list[dict]:
+    job = call(server, "electrodes.propose")["job"]
+    return events_until(wire, job, "done")[-1]["result"]["electrodes"]
+
+
+def positions(electrode: dict) -> np.ndarray:
+    return np.array([contact["position"] for contact in electrode["contacts"]])
 
 
 def test_reply_carries_the_request_id_and_errors_do_not_stop_the_loop():
@@ -98,9 +122,8 @@ def test_writes_to_descriptor_1_do_not_reach_the_protocol_stream(capfd, monkeypa
     assert "from python" in captured.err
 
 
-def test_case_reopens_identical(tmp_path, server, wire):
-    make_phantom_case(tmp_path / "demo")
-    scans = {scan: str(tmp_path / "demo" / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
+def test_case_reopens_identical(demo_case, tmp_path, server, wire):
+    scans = {scan: str(demo_case / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
 
     job = call(server, "case.create", folder=str(tmp_path / "made"), name="Made", **scans)["job"]
     created = events_until(wire, job, "done")[-1]["result"]
@@ -108,17 +131,12 @@ def test_case_reopens_identical(tmp_path, server, wire):
 
     assert [scan["id"] for scan in created["scans"]] == ["t1", "ct"]
     assert call(server, "case.open", folder=str(tmp_path / "made")) == created
-    assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "demo",
-        "demo-labels.nii.gz",
-        "made",
-    ]
+    assert [path.name for path in tmp_path.iterdir()] == ["made"]
 
 
-def test_cancelled_job_leaves_the_case_unchanged(tmp_path, server, wire):
-    make_phantom_case(tmp_path / "demo")
-    call(server, "case.open", folder=str(tmp_path / "demo"))
-    case_file = tmp_path / "demo" / "case.json"
+def test_cancelled_job_leaves_the_case_unchanged(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    case_file = case_folder / "case.json"
     before = case_file.read_bytes()
     calls = []
 
@@ -164,3 +182,19 @@ def test_job_arguments_are_built_when_it_starts():
     runner.shutdown()
 
     assert result == {"slept": 0.1}
+
+
+def test_propose_keeps_touched_electrodes(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    first = propose(server, wire)
+    store = server._case().store
+    store.electrode(first[1]["id"]).name = "LA"
+    store.electrode(first[1]["id"]).touched = True
+    named = {**first[1], "name": "LA", "touched": True}
+
+    second = propose(server, wire)
+
+    assert len(second) == len(first) == 4
+    assert [e for e in second if e["id"] == named["id"]] == [named]
+    others = np.vstack([positions(e) for e in second if e["id"] != named["id"]])
+    assert np.linalg.norm(others[:, None] - positions(named), axis=2).min() > 1.5

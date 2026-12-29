@@ -13,17 +13,26 @@ import threading
 import traceback
 import uuid
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
+import numpy as np
+
 from seegfellow import __version__
-from seegfellow.case import CaseError, CaseStore, NotFound, Scan, require_free
+from seegfellow.case import CaseError, CaseStore, NotFound, Scan, moved, require_free
+from seegfellow.contacts import propose_electrodes
 from seegfellow.jobs import JobError, JobRunner
+from seegfellow.model import Electrode
+from seegfellow.path import Path3D
 from seegfellow.scans import InvalidScan, check_ct, import_scan
+from seegfellow.spots import Spot
+from seegfellow.volume import load_volume
 
 PROTOCOL_VERSION = 1
 STDOUT_FD = 1
 STDERR_FD = 2
+SAME_PLACE_MM = 1.5  # a proposal this near to an existing electrode repeats it
 
 
 def claim_protocol_stream() -> TextIO:
@@ -34,6 +43,12 @@ def claim_protocol_stream() -> TextIO:
     return out
 
 
+@dataclass
+class _OpenCase:
+    store: CaseStore
+    spots: list[Spot] | None = None  # metal in the CT, in T1 space, once it has been looked for
+
+
 class Server:
     """Answers requests about the one open case."""
 
@@ -42,7 +57,7 @@ class Server:
         self._out = out
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()  # held while the case is read or changed
-        self._store: CaseStore | None = None
+        self._open_case: _OpenCase | None = None
         self.jobs = JobRunner(self._write, self._lock)
         self._methods: dict[str, Callable[..., Any]] = {
             "ping": self._ping,
@@ -50,6 +65,7 @@ class Server:
             "case.open": self._case_open,
             "case.close": self._case_close,
             "job.cancel": self._job_cancel,
+            "electrodes.propose": self._electrodes_propose,
         }
 
     def handle(self, request: dict) -> dict:
@@ -112,7 +128,7 @@ class Server:
             if case_folder.exists():
                 case_folder.rmdir()  # empty; Windows does not rename onto a folder
             partial.rename(case_folder)
-            self._store = CaseStore.open(case_folder)
+            self._open_case = _OpenCase(CaseStore.open(case_folder))
             return self._case_json()
 
         job = self.jobs.submit(
@@ -126,26 +142,79 @@ class Server:
 
     def _case_open(self, folder: str) -> dict:
         self.jobs.cancel_all()
-        self._store = CaseStore.open(Path(folder))
+        self._open_case = _OpenCase(CaseStore.open(Path(folder)))
         return self._case_json()
 
     def _case_close(self) -> dict:
         self.jobs.cancel_all()
-        self._store = None
+        self._open_case = None
         return {}
 
     def _job_cancel(self, job: str) -> dict:
         self.jobs.cancel(job)  # a job that has just ended is no error
         return {}
 
-    def _open_store(self) -> CaseStore:
-        if self._store is None:
+    def _electrodes_propose(self) -> dict:
+        def prepare() -> tuple:
+            store = self._case().store
+            ct = store.scan("ct")
+            return store.folder / ct.file, ct.to_t1
+
+        self._case()
+        return {"job": self.jobs.submit("propose", find_electrodes, prepare, self._take_proposals)}
+
+    def _take_proposals(self, result: dict) -> dict:
+        case = self._case()
+        data = case.store.data
+        proposals = [Electrode.from_json(electrode) for electrode in result["electrodes"]]
+        spots = [Spot(np.array(spot["position"]), spot["peak_hu"]) for spot in result["spots"]]
+        used, current = np.array(result["to_t1"]), np.array(case.store.scan("ct").to_t1)
+        if not np.array_equal(used, current):
+            change = current @ np.linalg.inv(used)
+            proposals = [moved(electrode, change) for electrode in proposals]
+            spots = [
+                Spot(change[:3, :3] @ spot.position + change[:3, 3], spot.peak_hu) for spot in spots
+            ]
+
+        kept = [e for e in data.electrodes if e.origin != "auto" or e.touched]
+        new = [e for e in proposals if not any(_is_same_place(e, other) for other in kept)]
+        case.store.checkpoint()
+        for electrode in new:
+            electrode.id = f"e{data.next_electrode}"
+            data.next_electrode += 1
+        data.electrodes = kept + new
+        data.proposed = True
+        case.spots = spots
+        self._refresh_regions()
+        case.store.save()
+        return self._electrodes_json()
+
+    def _refresh_regions(self) -> None:
+        """Name the region of every contact. There is no segmentation to read them from yet."""
+        for electrode in self._case().store.data.electrodes:
+            for contact in electrode.contacts:
+                contact.region = ""
+
+    def _case(self) -> _OpenCase:
+        if self._open_case is None:
             raise JobError("no_case", "No case is open.")
-        return self._store
+        return self._open_case
 
     def _case_json(self) -> dict:
-        store = self._open_store()
+        store = self._case().store
         return {**store.data.to_json(), "folder": str(store.folder)}
+
+    def _electrodes_json(self) -> dict:
+        return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
+
+
+def _is_same_place(proposal: Electrode, other: Electrode) -> bool:
+    """Whether at least half of the proposal lies on the other electrode."""
+    points = np.array([contact.position for contact in proposal.contacts] or proposal.path)
+    distances = Path3D(np.array(other.path)).distance(points)
+    for contact in other.contacts:
+        distances = np.minimum(distances, np.linalg.norm(points - contact.position, axis=1))
+    return bool(np.mean(distances <= SAME_PLACE_MM) >= 0.5)
 
 
 def import_case(
@@ -168,6 +237,20 @@ def import_case(
         store.data.scans.append(scan)
     store.save()
     return {}
+
+
+def find_electrodes(
+    ct_file: Path, to_t1: list[list[float]], progress: Callable[[float, str], None]
+) -> dict:
+    """Job: every electrode and metal spot in the CT, in T1 space, with the matrix used."""
+    progress(0.0, "Reading the CT")
+    ct = load_volume(ct_file, np.float32).with_world(np.array(to_t1))
+    electrodes, spots = propose_electrodes(ct, progress=progress)
+    return {
+        "electrodes": [electrode.to_json() for electrode in electrodes],
+        "spots": [{"position": s.position.tolist(), "peak_hu": float(s.peak_hu)} for s in spots],
+        "to_t1": to_t1,
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:

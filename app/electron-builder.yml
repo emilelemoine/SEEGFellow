@@ -6,6 +6,7 @@ files:
   - out/main
   - out/preload
   - out/renderer
+  - '!node_modules' # already bundled into out/renderer
 extraResources:
   - from: ../dist/seegfellow-engine
     to: engine

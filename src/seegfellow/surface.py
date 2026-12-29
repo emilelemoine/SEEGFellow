@@ -25,7 +25,7 @@ def surface_of(mask: Volume, blur_voxels: float) -> tuple[np.ndarray, np.ndarray
     padded = np.pad(mask.data.astype(np.float32), 1)
     smooth = ndimage.gaussian_filter(padded, blur_voxels)
     if smooth.max() <= EDGE:
-        raise NoSurface
+        raise NoSurface("There is nothing to make a surface of.")
     voxels, triangles, _, _ = marching_cubes(smooth, EDGE)
     vertices = (voxels - 1) @ mask.affine[:3, :3].T + mask.affine[:3, 3]
     # marching_cubes turns its triangles inward; a mirrored affine turns them out again.

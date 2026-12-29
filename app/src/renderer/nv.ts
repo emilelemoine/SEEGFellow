@@ -98,6 +98,7 @@ export class HeadScene {
   }
 
   dispose(): void {
+    this.latestShow++ // what is still loading is no longer wanted
     release(this.nv)
   }
 

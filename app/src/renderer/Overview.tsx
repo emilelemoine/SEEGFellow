@@ -66,7 +66,7 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
     }
     void load().catch(() => {
       setNote('')
-      setState({ error: { message: 'The head could not be shown.', retry: null } })
+      setState({ error: { message: 'The 3D view could not be drawn.', retry: null } })
     })
   }, [scene, isVisible, brain])
 

@@ -3,14 +3,14 @@
 A desktop app that places, numbers and names the contacts of SEEG electrodes from a T1 and a
 post-implant CT.
 
-- It finds every electrode in the CT, measures each contact on its metal, and only then
+- It finds the electrodes in the CT, measures each contact on its metal, and only then
   numbers them, from the deepest outward. A contact it had to estimate is marked, and an
   electrode with something odd about it carries a warning.
 - Review mode shows the CT straightened along one electrode at a time, to check and correct
   its contacts by hand or by keyboard.
 - The T1, and any further scan such as a FLAIR, is aligned to the CT automatically or by hand.
-- Contacts are named by brain region, from SynthSeg run in the app or from a FreeSurfer
-  segmentation file, and are shown inside the brain in 3D.
+- Contacts are named by brain region, from SynthSeg run in the app or from a
+  NIfTI file with FreeSurfer's label numbers, and are shown inside the brain in 3D.
 - A case is a folder. Every change is saved at once. Nothing leaves the computer.
 
 It is a research tool, not a medical device. Check every electrode before you rely on it.
@@ -33,7 +33,8 @@ uv run python scripts/make_demo_case.py ~/seeg-demo
 ```
 
 The brain regions of that case are in `~/seeg-demo-labels.nii.gz`. Load them with
-Settings, "Import a segmentation file...". SynthSeg finds no brain in a synthetic head.
+Settings, "Import a segmentation file...", then align the T1 with "Check alignment",
+"Run automatic". SynthSeg finds no brain in a synthetic head.
 
 Press `?` in the app for all keys.
 
@@ -58,7 +59,7 @@ cd app
 npm run dist
 ```
 
-This writes `release/SEEGFellow-<version>-arm64-mac.zip`, with the engine and whatever is in
+This writes `SEEGFellow-<version>-arm64-mac.zip` in `release/` at the top of the repository, with the engine and whatever is in
 `models/`. The computer that runs it needs neither Python nor Node.
 
 The app is not signed by a registered developer, so macOS refuses to open a downloaded copy the

@@ -13,7 +13,7 @@ def main() -> None:
     folder = parser.parse_args().folder
 
     comparisons = []
-    for case_file in sorted(folder.glob(f"*/{CASE_FILE}")):
+    for case_file in sorted(folder.glob(f"[!.]*/{CASE_FILE}")):
         comparisons.append(compare_case(case_file.parent))
         print(case_line(len(comparisons), comparisons[-1]), flush=True)
     print(total_line(comparisons))

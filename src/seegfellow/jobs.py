@@ -172,7 +172,11 @@ class JobRunner:
         self._changed.notify_all()
 
     def _report(self, job: _Job, state: str, **details: Any) -> None:
-        self._emit({"event": "job", "job": job.id, "name": job.name, "state": state, **details})
+        event = {"event": "job", "job": job.id, "name": job.name, "state": state, **details}
+        try:
+            self._emit(event)
+        except Exception:  # the app is gone; the job must still end and clean up
+            traceback.print_exc()
 
 
 def _run_target(target: Callable[..., dict], args: tuple, messages: Connection) -> None:

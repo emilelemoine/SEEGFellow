@@ -117,15 +117,21 @@ class Server:
 
     def serve(self, lines: Iterable[str]) -> None:
         """Answer every line until the input ends, then cancel the jobs that are left."""
-        for line in lines:
-            try:
-                request = json.loads(line)
-            except ValueError:
-                error = JobError("bad_request", "The engine got a line that is not JSON.")
-                self._write({"id": None, "error": error.to_json()})
-                continue
+        try:
+            for line in lines:
+                self._answer(line)
+        finally:
+            self.jobs.shutdown()
+
+    def _answer(self, line: str) -> None:
+        try:
+            request = json.loads(line)
+        except ValueError:
+            error = JobError("bad_request", "The engine got a line that is not JSON.")
+            self._write({"id": None, "error": error.to_json()})
+            return
+        with self._lock:  # so that no job event overtakes an older reply
             self._write(self.handle(request))
-        self.jobs.shutdown()
 
     def _write(self, message: dict) -> None:
         with self._out_lock:
@@ -239,7 +245,9 @@ class Server:
                     "bad_request", "The number of contacts and the spacing must be above 0."
                 )
         old = self._case().store.electrode(id)
-        new = with_count_flag(replace(old, **changes))
+        new = replace(old, **changes)
+        if new.count_hint != old.count_hint:
+            new = with_count_flag(new)
         if new.spacing_hint_mm != old.spacing_hint_mm:
             new = self._refitted(new, keep_manual=True)
         return self._save_electrode(new)

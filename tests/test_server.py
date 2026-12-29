@@ -185,6 +185,19 @@ def test_job_arguments_are_built_when_it_starts():
     assert result == {"slept": 0.1}
 
 
+def test_job_ends_and_cleans_up_when_the_app_is_gone():
+    def broken_stream(event: dict) -> None:
+        raise BrokenPipeError
+
+    runner = JobRunner(broken_stream, threading.RLock())
+    is_cleaned = threading.Event()
+
+    runner.submit("nap", nap, lambda: (0.0,), dict, cleanup=is_cleaned.set)
+
+    assert is_cleaned.wait(WAIT_SECONDS)
+    runner.shutdown()
+
+
 def test_propose_keeps_touched_electrodes(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     first = propose(server, wire)

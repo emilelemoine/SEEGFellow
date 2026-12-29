@@ -1,8 +1,10 @@
-/** What is drawn over a slice: the crosshair, the contacts near the slice and their labels. */
+/** What is drawn over each slice: the crosshair, the contacts near the slice and their labels. */
 
 import type { Electrode } from '../shared/protocol'
+import type { Rect } from './alongLayout'
 import { electrodeColor, labelText } from './electrodes'
 import type { CanvasPosition, SliceScene } from './nv'
+import type { Plane } from './planes'
 import type { State } from './store'
 
 /** NiiVue could clip contacts itself, but around a flat plane: a tilted scan's slice is not. */
@@ -38,18 +40,38 @@ export function cssColor(name: string): string {
 
 export function drawMarks(canvas: HTMLCanvasElement, scene: SliceScene, state: State): void {
   const context = startDrawing(canvas)
-  drawCrosshair(context, scene)
-  const target = state.newTarget && scene.toCanvas(state.newTarget)
+  for (const plane of scene.planes) {
+    const rect = scene.rectOf(plane)
+    if (!rect) continue
+    context.save()
+    context.beginPath()
+    context.rect(rect.left, rect.top, rect.width, rect.height)
+    context.clip()
+    drawSliceMarks(context, scene, plane, rect, state)
+    context.restore()
+  }
+}
+
+function drawSliceMarks(
+  context: CanvasRenderingContext2D,
+  scene: SliceScene,
+  plane: Plane,
+  rect: Rect,
+  state: State,
+): void {
+  drawCrosshair(context, scene.toCanvas(scene.position(), plane), rect)
+  const target = state.newTarget && scene.toCanvas(state.newTarget, plane)
   if (target && target.distanceMm <= SLICE_REACH_MM) drawTarget(context, target)
   if (!state.showMarks) return
   for (const electrode of state.case?.electrodes ?? []) {
-    if (!state.hidden.has(electrode.id)) drawElectrode(context, scene, electrode, state)
+    if (!state.hidden.has(electrode.id)) drawElectrode(context, scene, plane, electrode, state)
   }
 }
 
 function drawElectrode(
   context: CanvasRenderingContext2D,
   scene: SliceScene,
+  plane: Plane,
   electrode: Electrode,
   { electrodeId, contactNumber, labels }: State,
 ): void {
@@ -57,7 +79,7 @@ function drawElectrode(
   context.strokeStyle = color
   context.fillStyle = color
   for (const contact of electrode.contacts) {
-    const at = scene.toCanvas(contact.position)
+    const at = scene.toCanvas(contact.position, plane)
     if (!at || at.distanceMm > SLICE_REACH_MM) continue
     const isSelected = electrode.id === electrodeId && contact.number === contactNumber
     const radius = Math.max(MIN_RING_RADIUS_PX, RING_RADIUS_MM * at.pxPerMm)
@@ -83,23 +105,25 @@ function drawTarget(context: CanvasRenderingContext2D, { x, y }: CanvasPosition)
   context.stroke()
 }
 
-function drawCrosshair(context: CanvasRenderingContext2D, scene: SliceScene): void {
-  const centre = scene.toCanvas(scene.position())
+function drawCrosshair(
+  context: CanvasRenderingContext2D,
+  centre: CanvasPosition | null,
+  { left, top, width, height }: Rect,
+): void {
   if (!centre) return
   const { x, y } = centre
-  const { clientWidth, clientHeight } = context.canvas
   context.save()
   context.globalAlpha = CROSSHAIR_OPACITY
   context.strokeStyle = cssColor('--selection')
   context.beginPath()
-  context.moveTo(0, y)
+  context.moveTo(left, y)
   context.lineTo(x - CROSSHAIR_GAP_PX, y)
   context.moveTo(x + CROSSHAIR_GAP_PX, y)
-  context.lineTo(clientWidth, y)
-  context.moveTo(x, 0)
+  context.lineTo(left + width, y)
+  context.moveTo(x, top)
   context.lineTo(x, y - CROSSHAIR_GAP_PX)
   context.moveTo(x, y + CROSSHAIR_GAP_PX)
-  context.lineTo(x, clientHeight)
+  context.lineTo(x, top + height)
   context.stroke()
   context.restore()
 }

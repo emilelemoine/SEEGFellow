@@ -2,7 +2,9 @@
 
 import { DRAG_MODE, NVImage, NVMesh, Niivue, SLICE_TYPE } from '@niivue/niivue'
 import type { Matrix, Point, Scan, Surfaces } from '../shared/protocol'
+import { contains, type Rect } from './alongLayout'
 import { AXES, type Plane } from './planes'
+import { type Tile, wholeTile } from './tiles'
 import { cross, distance, dot, multiply, subtract, transform } from './vector'
 
 export interface CanvasPosition {
@@ -35,6 +37,7 @@ const MAX_ZOOM = 20
 class OurNiivue extends Niivue {
   onDrawn = (): void => {}
   onWheel = (_: WheelEvent): void => {}
+  private tileAspect = 1
 
   override drawScene(): string | void {
     const result = super.drawScene()
@@ -45,6 +48,29 @@ class OurNiivue extends Niivue {
   override wheelListener(event: WheelEvent): void {
     event.preventDefault()
     this.onWheel(event)
+  }
+
+  /** NiiVue would keep a zoomed slice inside the outline it has unzoomed; ours fills its tile. */
+  override draw2D(tile: number[], sliceType: SLICE_TYPE, customMM?: number): void {
+    const [, , width, height] = tile
+    this.tileAspect = width / height
+    super.draw2D(tile, sliceType, customMM)
+  }
+
+  override screenFieldOfViewExtendedMM(sliceType?: number) {
+    const view = super.screenFieldOfViewExtendedMM(sliceType)
+    const [width, height] = view.fovMM
+    const wanted = [
+      Math.max(width, height * this.tileAspect),
+      Math.max(height, width / this.tileAspect),
+    ]
+    wanted.forEach((mm, axis) => {
+      const middle = (view.mnMM[axis] + view.mxMM[axis]) / 2
+      view.fovMM[axis] = mm
+      view.mnMM[axis] = middle - mm / 2
+      view.mxMM[axis] = middle + mm / 2
+    })
+    return view
   }
 
   override keyDownListener(): void {}
@@ -186,11 +212,11 @@ function release(nv: Niivue): void {
   gl.getExtension('WEBGL_lose_context')?.loseContext()
 }
 
-/** One canvas that shows a slice of one scan, with a second scan laid over it. */
+/** One canvas that shows slices of one scan, with a second scan laid over it. */
 export class SliceScene {
   private readonly nv: OurNiivue
   private readonly images = new Map<string, Promise<NVImage>>()
-  private plane: Plane = 'axial'
+  private tiles: Tile[] = [wholeTile('axial')]
   private wheel = { travelled: 0, at: 0 }
   private latestShow = 0
   /** Asked for before the first scan was loaded. */
@@ -224,7 +250,7 @@ export class SliceScene {
 
   async attach(canvas: HTMLCanvasElement): Promise<void> {
     await this.nv.attachToCanvas(canvas)
-    this.nv.setSliceType(SLICE_TYPES[this.plane])
+    this.setTiles(this.tiles)
   }
 
   dispose(): void {
@@ -251,9 +277,36 @@ export class SliceScene {
     this.nv.createOnLocationChange()
   }
 
-  setPlane(plane: Plane): void {
-    this.plane = plane
-    this.nv.setSliceType(SLICE_TYPES[plane])
+  setTiles(tiles: Tile[]): void {
+    this.tiles = tiles
+    this.nv.setCustomLayout(
+      tiles.map(({ plane, position }) => ({ sliceType: SLICE_TYPES[plane], position })),
+    )
+  }
+
+  get planes(): Plane[] {
+    return this.tiles.map(({ plane }) => plane)
+  }
+
+  /** Where the slice of a plane is drawn, in CSS pixels from the top left corner. */
+  rectOf(plane: Plane): Rect | null {
+    const tile = this.drawnTile(plane)
+    if (!tile) return null
+    const [left, top, width, height] = tile.leftTopWidthHeight.map(
+      (px) => px / window.devicePixelRatio,
+    )
+    return { left, top, width, height }
+  }
+
+  planeAt(x: number, y: number): Plane | undefined {
+    return this.planes.find((plane) => {
+      const rect = this.rectOf(plane)
+      return rect && contains(rect, x, y)
+    })
+  }
+
+  private drawnTile(plane: Plane) {
+    return this.nv.screenSlices.find(({ axCorSag }) => axCorSag === SLICE_TYPES[plane])
   }
 
   /** The point under the crosshair, in mm. */
@@ -281,14 +334,14 @@ export class SliceScene {
     this.nv.createOnLocationChange()
   }
 
-  /** Where the slice comes nearest to a point, in CSS pixels from the top left corner. */
-  toCanvas(point: Point): CanvasPosition | null {
-    const tile = this.nv.screenSlices[0]
+  /** Where the slice of a plane comes nearest to a point, from the top left corner. */
+  toCanvas(point: Point, plane: Plane): CanvasPosition | null {
+    const tile = this.drawnTile(plane)
     if (!tile || this.nv.volumes.length === 0) return null
-    const { right, up } = AXES[this.plane]
+    const { right, up } = AXES[plane]
     const [left, top, width, height] = tile.leftTopWidthHeight
     const ratio = window.devicePixelRatio
-    const nearest = this.nearestOnSlice(point)
+    const nearest = this.nearestOnSlice(point, plane)
     const across = (nearest[right] - tile.leftTopMM[0]) / tile.fovMM[0]
     const upward = (nearest[up] - tile.leftTopMM[1]) / tile.fovMM[1]
     return {
@@ -300,9 +353,9 @@ export class SliceScene {
   }
 
   /** NiiVue cuts along the scan's voxel planes, which are tilted when the scan is. */
-  private nearestOnSlice(point: Point): Point {
+  private nearestOnSlice(point: Point, plane: Plane): Point {
     const { nv } = this
-    const { through } = AXES[this.plane]
+    const { through } = AXES[plane]
     const onSlice = nv.mm2frac(point)
     onSlice[through] = nv.scene.crosshairPos[through]
     const origin = nv.frac2mm(onSlice)
@@ -330,28 +383,29 @@ export class SliceScene {
   }
 
   private scroll(event: WheelEvent): void {
-    if (this.nv.volumes.length === 0) return
-    if (event.ctrlKey || event.metaKey) this.zoomAt(event)
-    else this.scrollSlices(event)
+    const plane = this.planeAt(event.offsetX, event.offsetY)
+    if (!plane) return
+    if (event.ctrlKey || event.metaKey) this.zoomAt(event, plane)
+    else this.scrollSlices(event, plane)
   }
 
   /** A turn of a mouse wheel moves at least one slice; a trackpad moves by distance. */
-  private scrollSlices({ deltaY, timeStamp }: WheelEvent): void {
+  private scrollSlices({ deltaY, timeStamp }: WheelEvent, plane: Plane): void {
     const isNewTurn = timeStamp - this.wheel.at > WHEEL_PAUSE_MS
     const start = isNewTurn ? Math.sign(deltaY) * WHEEL_PX_PER_SLICE : this.wheel.travelled
     const travelled = start + (isNewTurn ? 0 : deltaY)
     const slices = Math.trunc(travelled / WHEEL_PX_PER_SLICE)
     this.wheel = { travelled: travelled - slices * WHEEL_PX_PER_SLICE, at: timeStamp }
     const move: Point = [0, 0, 0]
-    move[AXES[this.plane].through] = -slices
+    move[AXES[plane].through] = -slices
     if (slices !== 0) this.nv.moveCrosshairInVox(...move)
   }
 
   /** Keeps the point under the pointer in place. */
-  private zoomAt({ deltaY, offsetX, offsetY }: WheelEvent): void {
-    const tile = this.nv.screenSlices[0]
+  private zoomAt({ deltaY, offsetX, offsetY }: WheelEvent, plane: Plane): void {
+    const tile = this.drawnTile(plane)
     if (!tile) return
-    const { right, up } = AXES[this.plane]
+    const { right, up } = AXES[plane]
     const [left, top, width, height] = tile.leftTopWidthHeight
     const ratio = window.devicePixelRatio
     const fixed = this.position()

@@ -147,6 +147,12 @@ export const KEYS: Key[] = [
     run: () => showView('sagittal'),
   },
   {
+    show: 'G',
+    does: 'All three slices, with the whole head at the upper right',
+    match: letter('g'),
+    run: () => showView('four'),
+  },
+  {
     show: 'D',
     does: 'Whole head with every electrode; in review, there and back',
     match: letter('d'),

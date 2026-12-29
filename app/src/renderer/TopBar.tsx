@@ -17,6 +17,7 @@ const VIEWS: { key: string; view: View; title: string }[] = [
   { key: 'A', view: 'axial', title: 'Axial' },
   { key: 'C', view: 'coronal', title: 'Coronal' },
   { key: 'S', view: 'sagittal', title: 'Sagittal' },
+  { key: 'G', view: 'four', title: 'All three slices and the whole head' },
 ]
 
 export function TopBar() {

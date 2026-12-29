@@ -449,9 +449,19 @@ button:disabled {
   pointer-events: none;
 }
 
+.four-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat,
+    linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
+}
+
 .align-panel,
 .view-warning {
   position: absolute;
+  z-index: 1; /* over the head, when it takes a quarter of the view */
   top: 12px;
   padding: 8px 12px;
   background: var(--panel);

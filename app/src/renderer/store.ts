@@ -25,7 +25,7 @@ import type { Plane } from './planes'
 import { distance } from './vector'
 
 export type Sheet = 'new-case' | 'keys'
-export type View = Plane | 'along' | '3d'
+export type View = Plane | 'four' | 'along' | '3d'
 export type Mode = 'browse' | 'add-electrode' | 'align' | 'review'
 export type Labels = 'none' | 'electrodes' | 'contacts'
 
@@ -400,7 +400,12 @@ export function stepContact(step: 1 | -1): void {
 }
 
 export function isPlane(view: View): view is Plane {
-  return view !== 'along' && view !== '3d'
+  return view === 'axial' || view === 'coronal' || view === 'sagittal'
+}
+
+/** Views in which a click is a place in the scan. */
+export function showsSlices(view: View): boolean {
+  return isPlane(view) || view === 'four'
 }
 
 /** Looking at another plane does not stop adding or aligning; in review it turns the slice. */
@@ -409,8 +414,9 @@ export function showView(view: View): void {
     setState({ slicePlane: view })
     return
   }
-  const worksInSlices = state.mode === 'add-electrode' || state.mode === 'align'
-  if (worksInSlices && isPlane(view)) {
+  const staysAdding = state.mode === 'add-electrode' && showsSlices(view)
+  const staysAligning = state.mode === 'align' && isPlane(view)
+  if (staysAdding || staysAligning) {
     setState({ view })
     return
   }
@@ -451,7 +457,7 @@ export function reviewAndGoOn(): void {
 
 export function startAdding(): void {
   leaveAligning()
-  const view = isPlane(state.view) ? state.view : 'axial'
+  const view = showsSlices(state.view) ? state.view : 'axial'
   setState({ mode: 'add-electrode', newTarget: null, view })
 }
 

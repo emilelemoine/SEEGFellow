@@ -12,6 +12,7 @@ import {
   t1IsUnaligned,
   useStore,
 } from './store'
+import { FOUR_TILES, wholeTile } from './tiles'
 
 /** A press that moved further than this was a drag. */
 const CLICK_SLACK_PX = 3
@@ -21,7 +22,13 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
   const marks = useRef<HTMLCanvasElement>(null)
   const [scene, setScene] = useState<SliceScene | null>(null)
   const [loading, setLoading] = useState(true)
-  const plane = useStore((s) => (isPlane(s.view) ? s.view : s.slicePlane))
+  const view = useStore((s) => s.view)
+  const slicePlane = useStore((s) => s.slicePlane)
+  const plane = isPlane(view) ? view : slicePlane
+  const tiles = useMemo(
+    () => (view === 'four' ? FOUR_TILES : [wholeTile(plane)]),
+    [view, plane],
+  )
   const base = useStore((s) => s.case?.scans.find((scan) => scan.id === s.shownScan))
   const over = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const move = useStore((s) => s.unsentMove)
@@ -47,8 +54,8 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
   }, [])
 
   useEffect(() => {
-    scene?.setPlane(plane)
-  }, [scene, plane])
+    scene?.setTiles(tiles)
+  }, [scene, tiles])
 
   useEffect(() => setLoading(true), [scene, base?.file, over?.file])
 
@@ -87,8 +94,9 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
     const isDrag = Math.hypot(clientX - x, clientY - y) > CLICK_SLACK_PX
     if (!scene || isDrag) return
     // A click beside the scan does not move the crosshair, so it is no place in the scan.
-    const crosshair = scene.toCanvas(scene.position())
     const box = canvas.current!.getBoundingClientRect()
+    const clicked = scene.planeAt(clientX - box.left, clientY - box.top)
+    const crosshair = clicked && scene.toCanvas(scene.position(), clicked)
     const away = crosshair
       ? Math.hypot(crosshair.x + box.left - clientX, crosshair.y + box.top - clientY)
       : Infinity

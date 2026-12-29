@@ -232,6 +232,27 @@ def test_undo_restores_electrodes_exactly(case_folder, server, wire):
         call(server, "undo")
 
 
+def test_refit_request_keeps_shifted_numbers(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    electrode = propose(server, wire)[0]["id"]
+    shifted = call(server, "electrode.shift_numbers", id=electrode, delta=1)
+
+    refitted = call(server, "electrode.refit", id=electrode, keep_manual=True)
+
+    numbers = [contact["number"] for contact in refitted["contacts"]]
+    assert numbers == [contact["number"] for contact in shifted["contacts"]]
+    assert numbers[0] == 2
+
+
+def test_added_electrode_takes_no_metal_from_an_existing_one(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    beside = positions(propose(server, wire)[0]) + (0.0, 0.0, 2.0)
+
+    added = call(server, "electrode.add", target=beside[0].tolist(), entry=beside[-1].tolist())
+
+    assert added["contacts"] == []
+
+
 def test_block_frames_map_back_to_positions(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     found = propose(server, wire)[0]

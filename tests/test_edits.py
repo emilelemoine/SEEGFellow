@@ -100,6 +100,17 @@ def test_refit_keeps_a_hand_moved_contact(measure):
     assert [contact.source for contact in refitted.contacts].count("manual") == 1
 
 
+def test_refit_keeps_a_contact_added_where_nothing_was_measured(measure):
+    first = measure()
+    deepest, second = (np.array(contact.position) for contact in first.contacts[:2])
+    beyond_tip = tuple((2 * deepest - second).tolist())
+
+    refitted = merge_refit(add_contact(first, beyond_tip), measure(), keep_manual=True)
+
+    assert refitted.contacts[0] == Contact(1, beyond_tip, "manual")
+    assert [c.number for c in refitted.contacts] == list(range(1, len(first.contacts) + 2))
+
+
 def test_shifted_numbers_survive_refit(measure):
     shifted = shift_numbers(measure(), 1)
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlongView } from './AlongView'
-import { overviewRect, type Rect, type Size, sliceRect } from './alongLayout'
+import { overviewRect, type Rect, type Size, planeRect } from './alongLayout'
 import { Overview } from './Overview'
 import { SliceView } from './SliceView'
 import { isPlane, useStore } from './store'
@@ -26,7 +26,7 @@ export function Views() {
       {size && whole && (
         <>
           {isAlong && <AlongView size={size} />}
-          <SliceView rect={isAlong ? sliceRect(size) : whole} isVisible={isAlong || isPlane(view)} />
+          <SliceView rect={isAlong ? planeRect(size) : whole} isVisible={isAlong || isPlane(view)} />
           <Overview
             rect={isAlong ? overviewRect(size) : whole}
             isVisible={isAlong || view === '3d'}

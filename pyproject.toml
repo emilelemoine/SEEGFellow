@@ -34,7 +34,6 @@ packages = ["src/seegfellow"]
 [tool.ruff]
 required-version = "==0.17.8"
 line-length = 100
-extend-exclude = ["SEEGFellow", "docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

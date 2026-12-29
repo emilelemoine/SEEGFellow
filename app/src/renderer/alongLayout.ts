@@ -73,7 +73,7 @@ export function overviewRect(size: Size): Rect {
 }
 
 /** Under the strips. */
-export function sliceRect(size: Size): Rect {
+export function planeRect(size: Size): Rect {
   const top = size.height * STRIPS_SHARE
   const width = overviewRect(size).left - MARGIN_PX
   return { left: 0, top, width, height: size.height - top }

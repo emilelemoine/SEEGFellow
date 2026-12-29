@@ -1,36 +1,109 @@
 # SEEGFellow
 
-A 3D Slicer scripted module for semi-automatic SEEG electrode localization from post-implant CT.
+A desktop app that places, numbers and names the contacts of SEEG electrodes from a T1 and a
+post-implant CT.
 
-## Features
+- It finds every electrode in the CT, measures each contact on its metal, and only then
+  numbers them, from the deepest outward. A contact it had to estimate is marked, and an
+  electrode with something odd about it carries a warning.
+- Review mode shows the CT straightened along one electrode at a time, to check and correct
+  its contacts by hand or by keyboard.
+- The T1, and any further scan such as a FLAIR, is aligned to the CT automatically or by hand.
+- Contacts are named by brain region, from SynthSeg run in the app or from a FreeSurfer
+  segmentation file, and are shown inside the brain in 3D.
+- A case is a folder. Every change is saved at once. Nothing leaves the computer.
 
-- Metal threshold segmentation to isolate electrode contacts from CT
-- Brain mask generation via SynthSeg segmentation
-- Automated contact detection using Laplacian of Gaussian blob detection
-- Electrode grouping via RANSAC line fitting
-- Contact anatomical labeling using DKT atlas parcellation
-- CSV export of contact positions and labels
+It is a research tool, not a medical device. Check every electrode before you rely on it.
 
-## Requirements
+## Run it from source
 
-- 3D Slicer with SlicerFreeSurfer extension (for SynthSeg)
-- A pre-implant T1 MRI registered to post-implant CT (or vice versa)
-
-## Usage
-
-1. Load the post-implant CT and pre-implant T1 in Slicer
-2. Register the CT to the T1 (e.g., using the General Registration module)
-3. Open the SEEGFellow module
-4. Set the CT threshold and run metal segmentation
-5. Run brain segmentation (SynthSeg)
-6. Run electrode detection
-7. (Optional) Run contact labeling
-8. Export results as CSV
-
-## Development
+You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/) and Node.js.
 
 ```bash
 uv sync
-source .venv/bin/activate
-pytest tests/ -v
+cd app
+npm ci
+npm run dev
 ```
+
+To try it without patient data, write a small synthetic case and open its folder in the app:
+
+```bash
+uv run python scripts/make_demo_case.py ~/seeg-demo
+```
+
+The brain regions of that case are in `~/seeg-demo-labels.nii.gz`. Load them with
+Settings, "Import a segmentation file...". SynthSeg finds no brain in a synthetic head.
+
+Press `?` in the app for all keys.
+
+## Brain region models
+
+SynthSeg's networks are not in this repository. Convert them once from a FreeSurfer 8
+installation:
+
+```bash
+uv run scripts/convert_synthseg.py --freesurfer /Applications/freesurfer/8.1.0 \
+  --out models/synthseg
+```
+
+It takes a few minutes and downloads TensorFlow into an environment of its own. Without the
+models the app still works, and you can import a segmentation made elsewhere, for example with
+`mri_synthseg --parc --robust`.
+
+## Build the Mac app
+
+```bash
+cd app
+npm run dist
+```
+
+This writes `release/SEEGFellow-<version>-arm64-mac.zip`, with the engine and whatever is in
+`models/`. The computer that runs it needs neither Python nor Node.
+
+The app is not signed by a registered developer, so macOS refuses to open a downloaded copy the
+first time. Try to open it, then go to System Settings, Privacy & Security, and choose Open
+Anyway. Before macOS 15 you can also right-click the app and choose Open. macOS asks only once.
+
+## Improve the contact finder
+
+The corrections you make in review are saved in each case. After a change to the engine,
+run it again on every reviewed case in a folder and compare:
+
+```bash
+uv run python scripts/compare_cases.py <folder of cases>
+```
+
+It prints one line per case and a total. `silent` counts electrodes that got other numbers than
+the reviewed ones and carry no warning; it must be 0. A case that was used to tune the engine
+shows what got worse, not how accurate the engine is.
+
+## Tests
+
+```bash
+uv run --frozen pytest -q
+cd app
+npm test
+npm run e2e
+```
+
+They use synthetic scans only.
+
+## Layout
+
+| Folder | Holds |
+|---|---|
+| `src/seegfellow/` | the engine, in Python: all computing |
+| `app/` | the window, in Electron and React |
+| `scripts/` | command-line tools |
+| `packaging/` | how the engine is packed |
+
+The app starts the engine and talks to it over its standard input and output.
+
+SEEGFellow was a 3D Slicer module before. Its last version has the tag `slicer-final`.
+
+## Licences
+
+SEEGFellow is under the MIT licence (`LICENSE`). Code ported from SynthSeg is under the Apache
+License 2.0 (`THIRD_PARTY_NOTICES.md`). The converted models fall under FreeSurfer's licence:
+check it before you pass on an app that holds them.

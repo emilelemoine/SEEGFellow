@@ -443,7 +443,7 @@ button:disabled {
 
 .electrode-list {
   flex: 0 1 auto;
-  min-height: 84px;
+  min-height: 0;
   max-height: 50%;
   overflow-y: auto;
 }
@@ -531,6 +531,22 @@ button:disabled {
   display: block;
   fill: none;
   stroke: currentColor;
+}
+
+.add-electrode {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  text-align: left;
+  color: var(--quiet);
+}
+
+.add-electrode:hover {
+  color: var(--text);
+}
+
+.add-hint {
+  color: var(--selection);
 }
 
 .list-note {

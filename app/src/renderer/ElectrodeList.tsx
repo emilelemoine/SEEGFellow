@@ -1,15 +1,22 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useRef } from 'react'
 import type { Electrode } from '../shared/protocol'
 import { electrodeColor, flagText } from './electrodes'
-import { selectElectrode, setState, toggleHidden, updateElectrode, useStore } from './store'
+import {
+  selectElectrode,
+  setState,
+  startAdding,
+  toggleHidden,
+  updateElectrode,
+  useStore,
+} from './store'
 
 export function ElectrodeList() {
   const electrodes = useStore((s) => s.case?.electrodes) ?? []
   const isFinding = useStore((s) => s.jobs.some((job) => job.name === 'propose'))
   const isEmpty = electrodes.length === 0
   return (
-    <section className="electrode-list">
-      <ul>
+    <>
+      <ul className="electrode-list">
         {electrodes.map((electrode) => (
           <Row key={electrode.id} electrode={electrode} />
         ))}
@@ -20,7 +27,10 @@ export function ElectrodeList() {
           No electrodes found. Press N and click the deepest contact, then the entry point.
         </p>
       )}
-    </section>
+      <button className="add-electrode" title="N" onClick={startAdding}>
+        + Add electrode
+      </button>
+    </>
   )
 }
 

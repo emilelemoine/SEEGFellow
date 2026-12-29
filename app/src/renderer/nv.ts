@@ -10,6 +10,7 @@ export interface CanvasPosition {
   y: number
   /** From the slice plane that is shown. */
   distanceMm: number
+  pxPerMm: number
 }
 
 const SLICE_TYPES = {
@@ -146,39 +147,39 @@ export class SliceScene {
     this.nv.createOnLocationChange()
   }
 
-  /** Where a point is drawn, in CSS pixels from the canvas's top left corner. */
+  /** Where the slice comes nearest to a point, in CSS pixels from the top left corner. */
   toCanvas(point: Point): CanvasPosition | null {
     const tile = this.nv.screenSlices[0]
     if (!tile || this.nv.volumes.length === 0) return null
     const { right, up } = AXES[this.plane]
     const [left, top, width, height] = tile.leftTopWidthHeight
     const ratio = window.devicePixelRatio
-    const across = (point[right] - tile.leftTopMM[0]) / tile.fovMM[0]
-    const upward = (point[up] - tile.leftTopMM[1]) / tile.fovMM[1]
+    const nearest = this.nearestOnSlice(point)
+    const across = (nearest[right] - tile.leftTopMM[0]) / tile.fovMM[0]
+    const upward = (nearest[up] - tile.leftTopMM[1]) / tile.fovMM[1]
     return {
       x: (left + across * width) / ratio,
       y: (top + (1 - upward) * height) / ratio,
-      distanceMm: this.distanceToSlice(point),
+      distanceMm: Math.hypot(...subtract(point, nearest)),
+      pxPerMm: Math.abs(width / tile.fovMM[0]) / ratio,
     }
   }
 
   /** NiiVue cuts along the scan's voxel planes, which are tilted when the scan is. */
-  private distanceToSlice(point: Point): number {
+  private nearestOnSlice(point: Point): Point {
     const { nv } = this
     const { through } = AXES[this.plane]
-    const inPlane: Point = [point[0], point[1], point[2]]
-    const at = nv.mm2frac(inPlane)
-    const onSlice = [at[0], at[1], at[2]] as Point
+    const onSlice = nv.mm2frac(point)
     onSlice[through] = nv.scene.crosshairPos[through]
-    const foot = nv.frac2mm(onSlice)
-    const step = [...onSlice] as Point
-    step[(through + 1) % 3] += 1
-    const a = subtract(nv.frac2mm(step), foot)
-    step[(through + 1) % 3] -= 1
-    step[(through + 2) % 3] += 1
-    const b = subtract(nv.frac2mm(step), foot)
+    const origin = nv.frac2mm(onSlice)
+    const [a, b] = [1, 2].map((next) => {
+      const moved = Float32Array.from(onSlice)
+      moved[(through + next) % 3] += 1
+      return subtract(nv.frac2mm([moved[0], moved[1], moved[2]]), origin)
+    })
     const normal = cross(a, b)
-    return Math.abs(dot(subtract(point, foot), normal)) / Math.hypot(...normal)
+    const steps = dot(subtract(point, origin), normal) / dot(normal, normal)
+    return subtract(point, [steps * normal[0], steps * normal[1], steps * normal[2]])
   }
 
   private image(scan: Scan): Promise<NVImage> {

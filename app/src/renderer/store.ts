@@ -16,6 +16,8 @@ import type { Plane } from './nv'
 
 export type Sheet = 'new-case' | 'keys'
 export type View = Plane
+export type Mode = 'browse' | 'add-electrode'
+export type Labels = 'none' | 'electrodes' | 'contacts'
 
 export interface Job {
   id: string
@@ -51,12 +53,19 @@ export interface State {
   /** The electrode whose name is being typed. */
   renaming: string | null
   hidden: ReadonlySet<string>
+  mode: Mode
+  /** The first of the two clicks that add an electrode. */
+  newTarget: Point | null
+  labels: Labels
+  showMarks: boolean
   jobs: Job[]
   error: ShownError | null
   sheet: Sheet | null
   creating: boolean
   createError: EngineError | null
 }
+
+const CLICK_REACH_MM = 2
 
 /** The view of a case that has just been opened. */
 const FRESH_VIEW = {
@@ -70,6 +79,10 @@ const FRESH_VIEW = {
   contactNumber: null,
   renaming: null,
   hidden: new Set<string>(),
+  mode: 'browse',
+  newTarget: null,
+  labels: 'none',
+  showMarks: true,
 } satisfies Partial<State>
 
 let state: State = {
@@ -198,6 +211,63 @@ export function stepContact(step: 1 | -1): void {
   const at = contacts.findIndex((contact) => contact.number === state.contactNumber)
   const next = at === -1 ? contacts[0] : contacts[at + step]
   if (next) selectContact(next)
+}
+
+export function startAdding(): void {
+  setState({ mode: 'add-electrode', newTarget: null })
+}
+
+export function stopAdding(): void {
+  if (state.mode === 'add-electrode') setState({ mode: 'browse', newTarget: null })
+}
+
+/** A click in a slice: an end of a new electrode, or the contact nearest to it. */
+export function clickSlice(point: Point): void {
+  if (state.mode === 'add-electrode') void addEnd(point)
+  else selectNearest(point)
+}
+
+async function addEnd(point: Point): Promise<void> {
+  const target = state.newTarget
+  if (!target) {
+    setState({ newTarget: point })
+    return
+  }
+  stopAdding()
+  const added = await ask<Electrode>('electrode.add', { target, entry: point })
+  if (!added || !state.case) return
+  setElectrodes([...state.case.electrodes, added])
+  selectElectrode(added.id)
+}
+
+function selectNearest(point: Point): void {
+  const contacts = (state.case?.electrodes ?? [])
+    .filter((electrode) => !state.hidden.has(electrode.id))
+    .flatMap(({ id, contacts }) =>
+      contacts.map((contact) => ({ id, contact, mm: distance(contact.position, point) })),
+    )
+    .filter(({ mm }) => mm <= CLICK_REACH_MM)
+  if (contacts.length === 0) return
+  const nearest = contacts.reduce((best, other) => (other.mm < best.mm ? other : best))
+  setState({ electrodeId: nearest.id })
+  selectContact(nearest.contact)
+}
+
+function distance(a: Point, b: Point): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
+export function cycleLabels(): void {
+  const next: Record<Labels, Labels> = {
+    none: 'electrodes',
+    electrodes: 'contacts',
+    contacts: 'none',
+  }
+  setState({ labels: next[state.labels] })
+}
+
+export function toggleMarks(): void {
+  setState({ showMarks: !state.showMarks })
 }
 
 export function toggleHidden(id: string): void {

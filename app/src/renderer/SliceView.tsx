@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { type Plane, SliceScene } from './nv'
 import { drawMarks } from './marks'
-import { setState, useStore } from './store'
+import { clickSlice, getState, setState, useStore } from './store'
+
+/** A press that moved further than this was a drag. */
+const CLICK_SLACK_PX = 3
 
 export function SliceView() {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -13,11 +16,12 @@ export function SliceView() {
   const overlay = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const opacity = useStore((s) => s.overlayOpacity)
   const centre = useStore((s) => s.centre)
+  const pressed = useRef({ x: 0, y: 0 })
 
   useEffect(() => {
     const created: SliceScene = new SliceScene(
       (crosshair) => setState({ crosshair }),
-      () => drawMarks(marks.current!, created),
+      () => drawMarks(marks.current!, created, getState()),
     )
     void created.attach(canvas.current!).then(() => setScene(created))
     return () => created.dispose()
@@ -40,9 +44,33 @@ export function SliceView() {
     if (centre) scene?.centreOn(centre)
   }, [scene, centre])
 
+  // The scene redraws the marks when it moves; this does it when the marks change.
+  const changes = [
+    useStore((s) => s.case?.electrodes),
+    useStore((s) => s.hidden),
+    useStore((s) => s.electrodeId),
+    useStore((s) => s.contactNumber),
+    useStore((s) => s.newTarget),
+    useStore((s) => s.labels),
+    useStore((s) => s.showMarks),
+  ]
+  useEffect(() => {
+    if (scene) drawMarks(marks.current!, scene, getState())
+  }, [scene, ...changes])
+
+  const onClick = ({ clientX, clientY }: MouseEvent) => {
+    const { x, y } = pressed.current
+    const isDrag = Math.hypot(clientX - x, clientY - y) > CLICK_SLACK_PX
+    if (scene && !isDrag) clickSlice(scene.position())
+  }
+
   return (
     <div className="slice-view">
-      <canvas ref={canvas} />
+      <canvas
+        ref={canvas}
+        onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}
+        onClick={onClick}
+      />
       <canvas ref={marks} className="marks" />
       {loading && <p className="view-note quiet">Loading {base?.name}...</p>}
     </div>

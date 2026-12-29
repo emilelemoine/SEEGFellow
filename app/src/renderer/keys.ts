@@ -2,13 +2,17 @@
 
 import {
   changeOverlayOpacity,
+  cycleLabels,
   deleteElectrode,
   getState,
   pickAndOpenCase,
   setState,
   showScan,
+  startAdding,
   stepContact,
   stepElectrode,
+  stopAdding,
+  toggleMarks,
   toggleOverlay,
   undoOrRedo,
 } from './store'
@@ -65,7 +69,8 @@ function deleteSelected(): void {
 }
 
 function leave(): void {
-  setState({ sheet: null, createError: null })
+  if (getState().sheet) setState({ sheet: null, createError: null })
+  else stopAdding()
 }
 
 export const KEYS: Key[] = [
@@ -125,6 +130,19 @@ export const KEYS: Key[] = [
     run: () => stepContact(1),
   },
   {
+    show: 'N',
+    does: 'Add an electrode: click its deepest contact, then its entry point',
+    match: letter('n'),
+    run: startAdding,
+  },
+  {
+    show: 'L',
+    does: 'Labels: none, electrode names, every contact',
+    match: letter('l'),
+    run: cycleLabels,
+  },
+  { show: 'M', does: 'Hide or show contact marks', match: letter('m'), run: toggleMarks },
+  {
     show: 'Enter',
     does: 'Name the selected electrode',
     match: isEnterToRename,
@@ -162,7 +180,7 @@ export const KEYS: Key[] = [
     match: command('o'),
     run: () => void pickAndOpenCase(),
   },
-  { show: 'Esc', does: 'Close a sheet', always: true, match: symbol('Escape'), run: leave },
+  { show: 'Esc', does: 'Stop adding, or close a sheet', always: true, match: symbol('Escape'), run: leave },
   {
     show: '?',
     does: 'Show these keys',
@@ -176,7 +194,7 @@ export const KEYS: Key[] = [
 export const MOUSE = [
   { show: 'Wheel', does: 'Move through slices' },
   { show: 'Ctrl/Cmd+wheel', does: 'Zoom' },
-  { show: 'Click', does: 'Move the crosshair' },
+  { show: 'Click', does: 'Move the crosshair, and select a contact within 2 mm' },
   { show: 'Right-drag', does: 'Change window and level' },
   { show: 'Middle-drag', does: 'Move the image' },
 ]

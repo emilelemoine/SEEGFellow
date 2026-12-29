@@ -2,11 +2,14 @@
 
 import nibabel as nib
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
+from seegfellow import server
 from seegfellow.anatomy import hemisphere_surfaces, label_points
+from seegfellow.jobs import JobError
 from seegfellow.synthseg import labels_from_posteriors, prepare
-from seegfellow.volume import Volume
+from seegfellow.volume import Volume, save_volume
 
 OBLIQUE = np.eye(4)
 OBLIQUE[:3, :3] = Rotation.from_euler("xyz", (20.0, -15.0, 30.0), degrees=True).as_matrix() * (
@@ -51,6 +54,17 @@ def test_surface_vertices_are_in_world_mm(tmp_path):
     for side, centre in centres.items():
         vertices = nib.load(paths[side]).agg_data("pointset")
         assert np.linalg.norm(vertices.mean(axis=0) - world_of(centre)) < 1.0
+
+
+def test_a_t1_without_a_brain_is_refused_in_plain_words(tmp_path, monkeypatch):
+    empty = Volume(np.zeros((12, 12, 12), np.int32), np.eye(4))
+    save_volume(empty, tmp_path / "t1.nii.gz")
+    monkeypatch.setattr(server, "segment", lambda *_: empty)
+
+    with pytest.raises(JobError) as failure:
+        server.run_synthseg(tmp_path / "t1.nii.gz", tmp_path / "out", tmp_path, lambda *_: None)
+
+    assert failure.value.code == "invalid_scan"
 
 
 def test_labels_return_on_the_input_grid():

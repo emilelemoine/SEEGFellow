@@ -41,7 +41,7 @@ from seegfellow.scans import InvalidScan, check_ct, import_scan
 from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
 from seegfellow.straighten import StraightBlock, straighten
-from seegfellow.surface import save_surface, surface_of
+from seegfellow.surface import NoSurface, save_surface, surface_of
 from seegfellow.synthseg import require_models, segment, usable_threads
 from seegfellow.volume import Volume, load_volume, save_volume
 
@@ -57,6 +57,7 @@ SURFACE_FILES = {"lh": "derived/lh.gii", "rh": "derived/rh.gii"}
 HEAD_BLUR_VOXELS = 1.0
 SYNTHSEG_FOLDER = "synthseg"  # in the models folder
 NO_MODELS = "Brain region models are not installed in this copy of the app."
+NO_BRAIN = "No brain was found in the T1. Check that the right scan was chosen as the T1."
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
 WIDE_HALF_WIDTH_MM = 16.0  # enough of the T1 to tell the gyri around a contact
@@ -694,7 +695,10 @@ def run_synthseg(
     folder.mkdir()
     file = folder / Path(SEGMENTATION_FILE).name
     save_volume(segment(load_volume(t1), models, usable_threads(), progress), file)
-    make_surfaces(file, folder, progress)
+    try:
+        make_surfaces(file, folder, progress)
+    except NoSurface as error:
+        raise JobError("invalid_scan", NO_BRAIN) from error
     return {"source": "synthseg"}
 
 

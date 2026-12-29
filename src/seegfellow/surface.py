@@ -12,13 +12,21 @@ from skimage.measure import marching_cubes
 
 from seegfellow.volume import Volume
 
+EDGE = 0.5  # of a blurred mask
+
+
+class NoSurface(ValueError):
+    """The mask is empty, or too small to be left after the blur."""
+
 
 def surface_of(mask: Volume, blur_voxels: float) -> tuple[np.ndarray, np.ndarray]:
     """Vertices in the mask's world and triangles that face outward."""
     # The border closes the surface where the mask is cut off by the edge of the scan.
     padded = np.pad(mask.data.astype(np.float32), 1)
     smooth = ndimage.gaussian_filter(padded, blur_voxels)
-    voxels, triangles, _, _ = marching_cubes(smooth, 0.5)
+    if smooth.max() <= EDGE:
+        raise NoSurface
+    voxels, triangles, _, _ = marching_cubes(smooth, EDGE)
     vertices = (voxels - 1) @ mask.affine[:3, :3].T + mask.affine[:3, 3]
     # marching_cubes turns its triangles inward; a mirrored affine turns them out again.
     is_mirrored = np.linalg.det(mask.affine[:3, :3]) < 0

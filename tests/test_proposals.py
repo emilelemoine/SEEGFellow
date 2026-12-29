@@ -1,5 +1,7 @@
 """Electrodes are found without seeds, and shown along a straight line."""
 
+import json
+
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
@@ -7,9 +9,11 @@ from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.model import PlacementParams
 from seegfellow.path import Path3D
 from seegfellow.phantom import SCENARIOS, Phantom, PhantomElectrode, make_phantom
+from seegfellow.review_sheet import run_case
 from seegfellow.shafts import Seed
 from seegfellow.spots import find_spots
 from seegfellow.straighten import straighten
+from seegfellow.volume import save_volume
 
 PARAMS = PlacementParams()
 
@@ -53,3 +57,14 @@ def test_straight_block_keeps_contacts_on_the_centre_line():
     mm = np.column_stack((s - block.s0_mm, across + block.half_width_mm))
     at_contacts = block.data[tuple(np.rint(mm / block.mm_per_px).astype(int).T)]
     assert at_contacts.min() >= PARAMS.metal_hu
+
+
+def test_run_case_writes_one_sheet_per_electrode(tmp_path):
+    save_volume(head_phantom().ct, tmp_path / "ct.nii.gz")
+
+    run = run_case(tmp_path)
+
+    electrodes = json.loads((run / "run.json").read_text())["electrodes"]
+    assert electrodes
+    sheets = {f"electrode-{label}.png" for label in electrodes}
+    assert {path.name for path in run.iterdir()} == sheets | {"overview.png", "run.json"}

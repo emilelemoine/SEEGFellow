@@ -1,0 +1,127 @@
+/** Types of the engine's protocol. No logic. */
+
+export type Point = [number, number, number]
+export type Matrix = number[][]
+
+export interface Scan {
+  id: string
+  name: string
+  kind: 't1' | 'ct' | 'other'
+  file: string
+  to_t1: Matrix
+  alignment: 'identity' | 'auto' | 'manual'
+  alignment_checked: boolean
+}
+
+export interface Contact {
+  number: number
+  position: Point
+  source: 'measured' | 'estimated' | 'manual'
+  region: string
+}
+
+export type Flag =
+  | 'gap'
+  | 'merged'
+  | 'uneven_spacing'
+  | 'count_mismatch'
+  | 'few_contacts'
+  | 'near_other'
+
+export interface Electrode {
+  id: string
+  name: string
+  origin: 'auto' | 'clicks'
+  target: Point
+  entry: Point
+  path: Point[]
+  contacts: Contact[]
+  spacing_mm: number | null
+  count_hint: number | null
+  spacing_hint_mm: number | null
+  flags: Flag[]
+  reviewed: boolean
+  number_offset: number
+  touched: boolean
+}
+
+export interface Case {
+  folder: string
+  schema: number
+  name: string
+  scans: Scan[]
+  electrodes: Electrode[]
+  segmentation: { file: string; source: 'synthseg' | 'imported' } | null
+  surfaces: { lh: string; rh: string } | null
+  next_electrode: number
+  next_scan: number
+  proposed: boolean
+}
+
+export interface Frame {
+  s_mm: number
+  p: Point
+  u: Point
+  v: Point
+}
+
+/** A scan resampled along an electrode; the files hold int16 values of `shape`, C order. */
+export interface Block {
+  ct: string
+  t1: string | null
+  shape: [number, number, number]
+  mm_per_px: number
+  s0_mm: number
+  half_width_mm: number
+  frames: Frame[]
+}
+
+export interface EngineError {
+  code: string
+  message: string
+  field?: string
+}
+
+export interface Ping {
+  engine_version: string
+  protocol: number
+}
+
+export interface JobStarted {
+  job: string
+}
+
+export interface ElectrodeList {
+  electrodes: Electrode[]
+}
+
+interface JobEventBase {
+  event: 'job'
+  job: string
+  name: string
+}
+
+export type JobEvent = JobEventBase &
+  (
+    | { state: 'queued' }
+    | { state: 'running'; fraction: number; message: string }
+    | { state: 'done'; result: unknown }
+    | { state: 'failed'; error: EngineError }
+    | { state: 'cancelled' }
+  )
+
+/** Sent by the app itself when the engine process ends. */
+export interface StoppedEvent {
+  event: 'stopped'
+}
+
+export type EngineEvent = JobEvent | StoppedEvent
+
+/** What the preload script puts on `window.seeg`. */
+export interface SeegApi {
+  request<T>(method: string, params?: unknown): Promise<T>
+  onEvent(listener: (event: EngineEvent) => void): () => void
+  pickFile(): Promise<string | null>
+  pickFolder(): Promise<string | null>
+  recentCases(): Promise<string[]>
+}

@@ -6,6 +6,7 @@ import multiprocessing
 import threading
 import traceback
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from multiprocessing.context import SpawnProcess
@@ -166,8 +167,8 @@ class JobRunner:
         try:
             if job.cleanup is not None:
                 job.cleanup()
-        except Exception:
-            traceback.print_exc()
+        except Exception as error:
+            _log(error)
         self._jobs.remove(job)
         self._changed.notify_all()
 
@@ -175,8 +176,8 @@ class JobRunner:
         event = {"event": "job", "job": job.id, "name": job.name, "state": state, **details}
         try:
             self._emit(event)
-        except Exception:  # the app is gone; the job must still end and clean up
-            traceback.print_exc()
+        except Exception as error:  # the app is gone; the job must still end and clean up
+            _log(error)
 
 
 def _run_target(target: Callable[..., dict], args: tuple, messages: Connection) -> None:
@@ -193,8 +194,14 @@ def _run_target(target: Callable[..., dict], args: tuple, messages: Connection) 
         messages.send(("done", result))
 
 
+def _log(error: Exception) -> None:
+    """Print a traceback, unless the app is gone and has closed the stream it goes to."""
+    with suppress(OSError):
+        traceback.print_exception(error)
+
+
 def _as_job_error(error: Exception) -> JobError:
     if isinstance(error, JobError):
         return error
-    traceback.print_exception(error)
+    _log(error)
     return JobError("internal", f"Unexpected problem in the engine: {error}")

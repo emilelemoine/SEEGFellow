@@ -5,6 +5,7 @@ import json
 import os
 import queue
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -199,6 +200,28 @@ def test_job_ends_and_cleans_up_when_the_app_is_gone():
 
     assert is_cleaned.wait(WAIT_SECONDS)
     runner.shutdown()
+
+
+def test_the_engine_exits_when_the_app_is_gone_during_a_job(case_folder):
+    pipes = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.PIPE)
+    engine = subprocess.Popen([sys.executable, "-m", "seegfellow"], text=True, **pipes)
+    try:
+        for method, params in (
+            ("case.open", {"folder": str(case_folder)}),
+            ("electrodes.propose", {}),
+        ):
+            request = {"id": 1, "method": method, "params": params}
+            engine.stdin.write(json.dumps(request) + "\n")
+        engine.stdin.flush()
+        while '"running"' not in engine.stdout.readline():
+            pass
+
+        for pipe in (engine.stdout, engine.stderr, engine.stdin):
+            pipe.close()
+
+        engine.wait(WAIT_SECONDS)
+    finally:
+        engine.kill()
 
 
 def test_propose_keeps_touched_electrodes(case_folder, server, wire):

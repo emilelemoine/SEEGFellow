@@ -395,12 +395,6 @@ button:disabled {
 
 /* Views */
 
-.slice-view {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-
 .slice-view canvas {
   position: absolute;
   inset: 0;
@@ -513,7 +507,6 @@ button:disabled {
 
 .row:hover .tick,
 .row:hover .eye,
-.row.selected .tick,
 .row.selected .eye.off {
   color: var(--quiet);
 }
@@ -638,4 +631,80 @@ button:disabled {
 .menu-right {
   position-anchor: --gear;
   position-area: bottom span-left;
+}
+
+.views {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.slice-view,
+.along-view {
+  position: absolute;
+  inset: 0;
+}
+
+.slice-view.off {
+  visibility: hidden;
+}
+
+.along-view {
+  touch-action: none;
+}
+
+.along-view canvas,
+.along-view svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.along-view text {
+  font-size: 12px;
+  fill: var(--quiet);
+}
+
+.mark text {
+  text-anchor: middle;
+}
+
+.mark .hit {
+  fill: transparent;
+}
+
+.review .mark .hit {
+  cursor: grab;
+}
+
+.mark .tick-mark {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.mark.estimated .tick-mark {
+  stroke: var(--warning);
+  stroke-dasharray: 3 3;
+}
+
+.mark.manual .tick-mark {
+  stroke: var(--selection);
+  stroke-width: 1.5;
+}
+
+.mark.selected text {
+  font-weight: 600;
+  fill: var(--text);
+}
+
+.mark .across,
+.cross-mark line {
+  stroke: var(--selection);
+  stroke-width: 1;
+}
+
+.square-frame {
+  fill: none;
+  stroke: var(--line);
 }

@@ -3,17 +3,23 @@
 import {
   changeOverlayOpacity,
   cycleLabels,
+  deleteContact,
   deleteElectrode,
   getState,
   pickAndOpenCase,
+  refitElectrode,
+  reviewAndGoOn,
   setState,
+  shiftNumbers,
   showScan,
+  showView,
   startAdding,
   stepContact,
   stepElectrode,
   stopAdding,
   toggleMarks,
   toggleOverlay,
+  toggleReview,
   undoOrRedo,
 } from './store'
 
@@ -22,6 +28,7 @@ interface Key {
   does: string
   /** Works with no case open. */
   always?: boolean
+  reviewOnly?: boolean
   match(event: KeyboardEvent): boolean
   run(event: KeyboardEvent): void
 }
@@ -30,8 +37,10 @@ const hasCommand = (event: KeyboardEvent) => event.ctrlKey || event.metaKey
 
 const isPlain = (event: KeyboardEvent) => !hasCommand(event) && !event.altKey
 
-const letter = (name: string) => (event: KeyboardEvent) =>
-  isPlain(event) && !event.shiftKey && event.key.toLowerCase() === name
+const letter =
+  (name: string, withShift = false) =>
+  (event: KeyboardEvent) =>
+    isPlain(event) && event.shiftKey === withShift && event.key.toLowerCase() === name
 
 const symbol =
   (...names: string[]) =>
@@ -64,8 +73,22 @@ function pickScan(event: KeyboardEvent): void {
 }
 
 function deleteSelected(): void {
+  const { electrodeId, contactNumber, mode } = getState()
+  if (!electrodeId) return
+  if (mode !== 'review') void deleteElectrode(electrodeId)
+  else if (contactNumber !== null) void deleteContact(electrodeId, contactNumber)
+}
+
+function refit(): void {
   const { electrodeId } = getState()
-  if (electrodeId) void deleteElectrode(electrodeId)
+  if (electrodeId) void refitElectrode(electrodeId, true)
+}
+
+function refitFromScratch(): void {
+  const { electrodeId } = getState()
+  if (electrodeId && window.confirm('Measure again and discard the changes you made by hand?')) {
+    void refitElectrode(electrodeId, false)
+  }
 }
 
 function leave(): void {
@@ -74,19 +97,26 @@ function leave(): void {
 }
 
 export const KEYS: Key[] = [
-  { show: 'A', does: 'Axial slice', match: letter('a'), run: () => setState({ view: 'axial' }) },
+  { show: 'A', does: 'Axial slice', match: letter('a'), run: () => showView('axial') },
   {
     show: 'C',
     does: 'Coronal slice',
     match: letter('c'),
-    run: () => setState({ view: 'coronal' }),
+    run: () => showView('coronal'),
   },
   {
     show: 'S',
     does: 'Sagittal slice',
     match: letter('s'),
-    run: () => setState({ view: 'sagittal' }),
+    run: () => showView('sagittal'),
   },
+  {
+    show: 'E',
+    does: 'Along the selected electrode',
+    match: letter('e'),
+    run: () => showView('along'),
+  },
+  { show: 'R', does: 'Review: correct contacts, on or off', match: letter('r'), run: toggleReview },
   {
     show: '1-9 / Shift+1-9',
     does: 'Show scan n / lay scan n over it',
@@ -150,9 +180,44 @@ export const KEYS: Key[] = [
   },
   {
     show: 'Delete, Backspace',
-    does: 'Delete the selected electrode',
+    does: 'Delete the selected electrode; in review, the selected contact',
     match: symbol('Delete', 'Backspace'),
     run: deleteSelected,
+  },
+  {
+    show: '-',
+    does: 'Review: every number of this electrode down by one',
+    reviewOnly: true,
+    match: symbol('-'),
+    run: () => void shiftNumbers(-1),
+  },
+  {
+    show: '=',
+    does: 'Review: every number of this electrode up by one',
+    reviewOnly: true,
+    match: symbol('='),
+    run: () => void shiftNumbers(1),
+  },
+  {
+    show: 'F',
+    does: 'Review: measure again, keeping contacts changed by hand',
+    reviewOnly: true,
+    match: letter('f'),
+    run: refit,
+  },
+  {
+    show: 'Shift+F',
+    does: 'Review: measure again and discard changes by hand',
+    reviewOnly: true,
+    match: letter('f', true),
+    run: refitFromScratch,
+  },
+  {
+    show: 'Space',
+    does: 'Review: mark as reviewed and go to the next electrode',
+    reviewOnly: true,
+    match: symbol(' '),
+    run: reviewAndGoOn,
   },
   {
     show: 'Ctrl/Cmd+Z',
@@ -197,6 +262,10 @@ export const MOUSE = [
   { show: 'Click', does: 'Move the crosshair, and select a contact within 2 mm' },
   { show: 'Right-drag', does: 'Change window and level' },
   { show: 'Middle-drag', does: 'Move the image' },
+  { show: 'Wheel, along view', does: 'Zoom along the electrode' },
+  { show: 'Drag a tick', does: 'Review: move that contact' },
+  { show: 'Alt-drag a strip', does: 'Review: slide the whole electrode' },
+  { show: 'Double-click a strip', does: 'Review: add a contact there' },
 ]
 
 function isTyping(event: KeyboardEvent): boolean {
@@ -205,10 +274,11 @@ function isTyping(event: KeyboardEvent): boolean {
 
 export function handleKey(event: KeyboardEvent): void {
   if (isTyping(event)) return
-  const { case: opened, sheet } = getState()
+  const { case: opened, sheet, mode } = getState()
   const key = KEYS.find((candidate) => candidate.match(event))
   if (!key) return
   if (!key.always && (!opened || sheet)) return
+  if (key.reviewOnly && mode !== 'review') return
   event.preventDefault()
   key.run(event)
 }

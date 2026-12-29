@@ -1,7 +1,7 @@
 import type { Scan } from '../shared/protocol'
 import { CaseMenu } from './CaseMenu'
 import { GearMenu } from './GearMenu'
-import { setState, showScan, toggleOverlay, useStore, type View } from './store'
+import { showScan, showView, toggleOverlay, toggleReview, useStore, type View } from './store'
 
 const VIEWS: { key: string; view: View; title: string }[] = [
   { key: 'A', view: 'axial', title: 'Axial' },
@@ -12,6 +12,7 @@ const VIEWS: { key: string; view: View; title: string }[] = [
 export function TopBar() {
   const scans = useStore((s) => s.case?.scans)
   const view = useStore((s) => s.view)
+  const isReview = useStore((s) => s.mode === 'review')
   return (
     <header className="top-bar">
       <CaseMenu />
@@ -27,7 +28,7 @@ export function TopBar() {
             className="toggle"
             title={item.title}
             aria-pressed={view === item.view}
-            onClick={() => setState({ view: item.view })}
+            onClick={() => showView(item.view)}
           >
             {item.key}
           </button>
@@ -35,8 +36,19 @@ export function TopBar() {
         <button className="toggle" title="3D" disabled>
           D
         </button>
+        <button
+          className="toggle"
+          title="Along the electrode"
+          aria-pressed={view === 'along'}
+          onClick={() => showView('along')}
+        >
+          E
+        </button>
       </div>
       <div className="top-group top-right">
+        <button className="toggle" title="R" aria-pressed={isReview} onClick={toggleReview}>
+          Review
+        </button>
         <GearMenu />
       </div>
     </header>

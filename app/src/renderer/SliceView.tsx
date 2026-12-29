@@ -1,5 +1,5 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
-import { type Plane, SliceScene } from './nv'
+import { SliceScene } from './nv'
 import { drawMarks } from './marks'
 import { clickSlice, getState, setState, useStore } from './store'
 
@@ -12,6 +12,7 @@ export function SliceView() {
   const [scene, setScene] = useState<SliceScene | null>(null)
   const [loading, setLoading] = useState(true)
   const view = useStore((s) => s.view)
+  const isVisible = view !== 'along'
   const base = useStore((s) => s.case?.scans.find((scan) => scan.id === s.shownScan))
   const overlay = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const opacity = useStore((s) => s.overlayOpacity)
@@ -27,7 +28,9 @@ export function SliceView() {
     return () => created.dispose()
   }, [])
 
-  useEffect(() => scene?.setPlane(view as Plane), [scene, view])
+  useEffect(() => {
+    if (view !== 'along') scene?.setPlane(view)
+  }, [scene, view])
 
   useEffect(() => {
     if (!scene || !base) return
@@ -65,7 +68,7 @@ export function SliceView() {
   }
 
   return (
-    <div className="slice-view">
+    <div className={isVisible ? 'slice-view' : 'slice-view off'}>
       <canvas
         ref={canvas}
         onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}

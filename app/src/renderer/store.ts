@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 import type {
+  Block,
   Case,
   Contact,
   Electrode,
@@ -13,10 +14,11 @@ import type {
   Point,
 } from '../shared/protocol'
 import type { Plane } from './nv'
+import { distance } from './vector'
 
 export type Sheet = 'new-case' | 'keys'
-export type View = Plane
-export type Mode = 'browse' | 'add-electrode'
+export type View = Plane | 'along'
+export type Mode = 'browse' | 'add-electrode' | 'review'
 export type Labels = 'none' | 'electrodes' | 'contacts'
 
 export interface Job {
@@ -54,6 +56,8 @@ export interface State {
   renaming: string | null
   hidden: ReadonlySet<string>
   mode: Mode
+  /** Where leaving review mode goes back to. */
+  viewBeforeReview: View
   /** The first of the two clicks that add an electrode. */
   newTarget: Point | null
   labels: Labels
@@ -66,6 +70,7 @@ export interface State {
 }
 
 const CLICK_REACH_MM = 2
+const SAME_PLACE_MM = 0.001
 
 /** The view of a case that has just been opened. */
 const FRESH_VIEW = {
@@ -80,6 +85,7 @@ const FRESH_VIEW = {
   renaming: null,
   hidden: new Set<string>(),
   mode: 'browse',
+  viewBeforeReview: 'axial',
   newTarget: null,
   labels: 'none',
   showMarks: true,
@@ -213,8 +219,40 @@ export function stepContact(step: 1 | -1): void {
   if (next) selectContact(next)
 }
 
+/** Looking at another plane does not stop adding an electrode; it does end review. */
+export function showView(view: View): void {
+  const isStillAdding = state.mode === 'add-electrode' && view !== 'along'
+  if (isStillAdding) setState({ view })
+  else setState({ view, mode: 'browse', newTarget: null })
+}
+
+export function toggleReview(): void {
+  if (state.mode === 'review') {
+    setState({ mode: 'browse', view: state.viewBeforeReview })
+    return
+  }
+  setState({ mode: 'review', viewBeforeReview: state.view, view: 'along', newTarget: null })
+  if (state.electrodeId) return
+  const electrodes = state.case?.electrodes ?? []
+  const first = electrodes.find((electrode) => !electrode.reviewed) ?? electrodes[0]
+  if (first) selectElectrode(first.id)
+}
+
+/** Marks the selected electrode, or takes the mark off, and goes to the next one without it. */
+export function reviewAndGoOn(): void {
+  const electrode = selectedElectrode(state)
+  if (!electrode) return
+  void updateElectrode(electrode.id, { reviewed: !electrode.reviewed })
+  const electrodes = state.case?.electrodes ?? []
+  const at = electrodes.indexOf(electrode)
+  const others = [...electrodes.slice(at + 1), ...electrodes.slice(0, at)]
+  const next = others.find((other) => !other.reviewed)
+  if (next) selectElectrode(next.id)
+}
+
 export function startAdding(): void {
-  setState({ mode: 'add-electrode', newTarget: null })
+  const view = state.view === 'along' ? 'axial' : state.view
+  setState({ mode: 'add-electrode', newTarget: null, view })
 }
 
 export function stopAdding(): void {
@@ -253,10 +291,6 @@ function selectNearest(point: Point): void {
   selectContact(nearest.contact)
 }
 
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-}
-
 export function cycleLabels(): void {
   const next: Record<Labels, Labels> = {
     none: 'electrodes',
@@ -291,6 +325,67 @@ export function updateElectrode(id: string, change: ElectrodeChange): Promise<vo
 
 export function refitElectrode(id: string, keepManual: boolean): Promise<void> {
   return editElectrode('electrode.refit', { id, keep_manual: keepManual })
+}
+
+export function moveContact(id: string, number: number, position: Point): Promise<void> {
+  return editElectrode('contact.move', { id, number, position })
+}
+
+export function slideElectrode(id: string, deltaMm: number): Promise<void> {
+  return editElectrode('electrode.slide', { id, delta_mm: deltaMm })
+}
+
+/** The new contact is selected; the engine decides its number. */
+export async function addContact(id: string, position: Point): Promise<void> {
+  await editElectrode('contact.add', { id, position })
+  const contacts = selectedElectrode(state)?.contacts ?? []
+  const added = contacts.find((contact) => distance(contact.position, position) < SAME_PLACE_MM)
+  if (added) selectContact(added)
+}
+
+/** Nothing is selected afterwards, so a second Delete cannot take the contact that moved up. */
+export async function deleteContact(id: string, number: number): Promise<void> {
+  setState({ contactNumber: null })
+  await editElectrode('contact.delete', { id, number })
+}
+
+/** The same contact stays selected, under its new number. */
+export async function shiftNumbers(delta: 1 | -1): Promise<void> {
+  const { electrodeId, contactNumber } = state
+  const before = selectedElectrode(state)
+  if (!electrodeId || !before) return
+  const index = before.contacts.findIndex((contact) => contact.number === contactNumber)
+  await editElectrode('electrode.shift_numbers', { id: electrodeId, delta })
+  const after = selectedElectrode(state)
+  if (after?.id === electrodeId) setState({ contactNumber: after.contacts[index]?.number ?? null })
+}
+
+export interface BlockData {
+  block: Block
+  ct: Int16Array
+  t1: Int16Array | null
+}
+
+/** Null when it could not be read, or is no longer wanted: a newer block replaces its files. */
+export async function loadBlock(
+  id: string,
+  isWanted: () => boolean,
+): Promise<BlockData | null> {
+  const block = await ask<Block>('electrode.block', { id })
+  if (!block || !isWanted()) return null
+  const read = async (file: string) => {
+    const response = await fetch(`case://case/${file}`)
+    return new Int16Array(await response.arrayBuffer())
+  }
+  try {
+    const [ct, t1] = await Promise.all([read(block.ct), block.t1 ? read(block.t1) : null])
+    return { block, ct, t1 }
+  } catch {
+    if (isWanted()) {
+      setState({ error: { message: 'The view along the electrode could not be read.', retry: null } })
+    }
+    return null
+  }
 }
 
 export async function deleteElectrode(id: string): Promise<void> {

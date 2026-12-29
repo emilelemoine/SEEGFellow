@@ -2,6 +2,7 @@
 
 import { DRAG_MODE, NVImage, Niivue, SLICE_TYPE } from '@niivue/niivue'
 import type { Matrix, Point, Scan } from '../shared/protocol'
+import { cross, distance, dot, subtract } from './vector'
 
 export type Plane = 'axial' | 'coronal' | 'sagittal'
 
@@ -160,7 +161,7 @@ export class SliceScene {
     return {
       x: (left + across * width) / ratio,
       y: (top + (1 - upward) * height) / ratio,
-      distanceMm: Math.hypot(...subtract(point, nearest)),
+      distanceMm: distance(point, nearest),
       pxPerMm: Math.abs(width / tile.fovMM[0]) / ratio,
     }
   }
@@ -241,18 +242,4 @@ function multiply(a: Matrix, b: Matrix): Matrix {
   return a.map((row) =>
     row.map((_, column) => row.reduce((sum, value, k) => sum + value * b[k][column], 0)),
   )
-}
-
-type Vector = ArrayLike<number>
-
-function subtract(a: Vector, b: Vector): Point {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-function cross(a: Vector, b: Vector): Point {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-function dot(a: Vector, b: Vector): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }

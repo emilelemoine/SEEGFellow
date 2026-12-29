@@ -20,6 +20,7 @@ from typing import Any, Literal, TextIO
 import numpy as np
 
 from seegfellow import __version__
+from seegfellow.anatomy import as_segmentation, hemisphere_surfaces, label_points
 from seegfellow.case import CaseError, CaseStore, NotFound, Scan, moved, require_free
 from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.edits import (
@@ -41,7 +42,7 @@ from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
 from seegfellow.straighten import straighten
 from seegfellow.surface import save_surface, surface_of
-from seegfellow.volume import Volume, load_volume
+from seegfellow.volume import Volume, load_volume, save_volume
 
 PROTOCOL_VERSION = 1
 STDOUT_FD = 1
@@ -50,6 +51,8 @@ SAME_PLACE_MM = 1.5  # a proposal this near to an existing electrode repeats it
 USER_FIELDS = {"name", "count_hint", "spacing_hint_mm", "reviewed"}
 BLOCKS_FOLDER = "derived/blocks"
 HEAD_FILE = "derived/head.gii"
+SEGMENTATION_FILE = "anatomy/segmentation.nii.gz"
+SURFACE_FILES = {"lh": "derived/lh.gii", "rh": "derived/rh.gii"}
 HEAD_BLUR_VOXELS = 1.0
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
@@ -71,6 +74,7 @@ class _OpenCase:
     ct: Volume | None = None  # in T1 space, once it has been read
     spots: list[Spot] | None = None  # metal in the CT, in T1 space, once it has been looked for
     t1: Volume | None = None  # scaled for the along-electrode view, once it has been read
+    segmentation: Volume | None = None  # once it has been read
 
 
 class Server:
@@ -106,6 +110,7 @@ class Server:
             "contact.move": self._contact_move,
             "contact.add": self._contact_add,
             "contact.delete": self._contact_delete,
+            "segmentation.import": self._segmentation_import,
             "undo": self._undo,
             "redo": self._redo,
         }
@@ -192,7 +197,11 @@ class Server:
 
     def _case_open(self, folder: str) -> dict:
         self.jobs.cancel_all()
-        self._open_case = _OpenCase(CaseStore.open(Path(folder)))
+        store = CaseStore.open(Path(folder))
+        self._open_case = _OpenCase(store)
+        surfaces = store.data.surfaces or {}
+        if not all((store.folder / file).exists() for file in surfaces.values()):
+            self._submit_surfaces()
         return self._case_json()
 
     def _case_close(self) -> dict:
@@ -424,6 +433,47 @@ class Server:
         save_surface(*surface_of(head_mask(self._ct()), HEAD_BLUR_VOXELS), path)
         return {"head": HEAD_FILE}
 
+    def _segmentation_import(self, path: str) -> dict:
+        job = self._submit_segmentation("import_regions", import_segmentation, Path(path))
+        return {"job": job}
+
+    def _submit_segmentation(
+        self, name: str, target: Callable[..., dict], source: Path, *args: Any
+    ) -> str:
+        """Queue `target(source, folder, *args)`, which leaves a segmentation and its surfaces."""
+        store = self._case().store
+        partial = store.folder / f".{uuid.uuid4().hex}"
+
+        def on_done(result: dict) -> dict:
+            files = {"segmentation": SEGMENTATION_FILE, **SURFACE_FILES}
+            for file in files.values():
+                (store.folder / file).parent.mkdir(exist_ok=True)
+                (partial / Path(file).name).replace(store.folder / file)
+            store.data.segmentation = {"file": SEGMENTATION_FILE, "source": result["source"]}
+            store.data.surfaces = dict(SURFACE_FILES)
+            self._case().segmentation = None
+            self._refresh_regions()
+            store.save()
+            return self._anatomy_json()
+
+        return self.jobs.submit(
+            name,
+            target,
+            prepare=lambda: (source, partial, *args),
+            on_done=on_done,
+            cleanup=lambda: shutil.rmtree(partial, ignore_errors=True),
+        )
+
+    def _submit_surfaces(self) -> None:
+        """Queue making the surfaces again; someone has deleted `derived/`."""
+        folder = self._case().store.folder
+        self.jobs.submit(
+            "surfaces",
+            make_surfaces,
+            prepare=lambda: (folder / SEGMENTATION_FILE, folder / Path(SURFACE_FILES["lh"]).parent),
+            on_done=lambda _: self._anatomy_json(),
+        )
+
     def _measure(
         self, seed: Seed, others: Sequence[Electrode], hints: tuple[int | None, float | None]
     ) -> Electrode:
@@ -477,10 +527,19 @@ class Server:
         return case.t1
 
     def _refresh_regions(self) -> None:
-        """Name the region of every contact. There is no segmentation to read them from yet."""
-        for electrode in self._case().store.data.electrodes:
-            for contact in electrode.contacts:
-                contact.region = ""
+        """Name the region of every contact, once there are regions and the CT is in place."""
+        case = self._case()
+        data = case.store.data
+        is_aligned = case.store.scan("ct").alignment != "identity"
+        if data.segmentation is not None and case.segmentation is None:
+            case.segmentation = load_volume(case.store.folder / SEGMENTATION_FILE)
+        for contacts in (electrode.contacts for electrode in data.electrodes):
+            regions = [""] * len(contacts)
+            if contacts and case.segmentation is not None and is_aligned:
+                points = np.array([contact.position for contact in contacts])
+                regions = label_points(points, case.segmentation)
+            for contact, region in zip(contacts, regions, strict=True):
+                contact.region = region
 
     def _case(self) -> _OpenCase:
         if self._open_case is None:
@@ -490,6 +549,14 @@ class Server:
     def _case_json(self) -> dict:
         store = self._case().store
         return {**store.data.to_json(), "folder": str(store.folder)}
+
+    def _anatomy_json(self) -> dict:
+        data = self._case().store.data
+        return {
+            "segmentation": data.segmentation,
+            "surfaces": data.surfaces,
+            **self._electrodes_json(),
+        }
 
     def _electrodes_json(self) -> dict:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
@@ -550,6 +617,28 @@ def align_scan(
     """Job: the matrix that lays the scan on the T1, with the one it had at the start."""
     initial = np.array(to_t1) if from_current else None
     return {"to_t1": register_rigid(t1, scan, initial, progress).tolist(), "used": to_t1}
+
+
+def import_segmentation(source: Path, folder: Path, progress: Callable[[float, str], None]) -> dict:
+    """Job: copy a segmentation made elsewhere, and make the brain surfaces from it."""
+    progress(0.0, "Importing the brain regions")
+    folder.mkdir()
+    file = folder / Path(SEGMENTATION_FILE).name
+    try:
+        segmentation = as_segmentation(import_scan(source, file))
+    except InvalidScan as error:
+        raise JobError("invalid_scan", str(error)) from error
+    save_volume(segmentation, file)
+    make_surfaces(file, folder, progress)
+    return {"source": "imported"}
+
+
+def make_surfaces(segmentation: Path, folder: Path, progress: Callable[[float, str], None]) -> dict:
+    """Job: the surface of each hemisphere of a segmentation."""
+    progress(0.5, "Making the brain surfaces")
+    folder.mkdir(exist_ok=True)
+    hemisphere_surfaces(load_volume(segmentation), folder)
+    return {}
 
 
 def find_electrodes(

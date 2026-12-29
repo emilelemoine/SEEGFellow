@@ -57,6 +57,7 @@ def demo_case(tmp_path_factory):
 @pytest.fixture
 def case_folder(demo_case, tmp_path):
     """A copy of the demo case that the test may change."""
+    shutil.copy(demo_case.with_name("demo-labels.nii.gz"), tmp_path / "labels.nii.gz")
     return shutil.copytree(demo_case, tmp_path / "demo")
 
 
@@ -300,6 +301,12 @@ def test_block_frames_map_back_to_positions(case_folder, server, wire):
     assert (at_contacts > 2000).tolist() == [True, True, False, True, True, True]
 
 
+BRAIN_NAMES = {
+    2: "left cerebral white matter",
+    3: "left cerebral cortex",
+    41: "right cerebral white matter",
+    42: "right cerebral cortex",
+}
 TURN = np.array(
     [[0.8, -0.6, 0.0, 5.0], [0.6, 0.8, 0.0, -3.0], [0.0, 0.0, 1.0, 12.0], [0.0, 0.0, 0.0, 1.0]]
 )
@@ -384,6 +391,42 @@ def test_t1_block_shows_the_t1_at_the_contacts(case_folder, server, wire):
     voxels = nib.affines.apply_affine(np.linalg.inv(t1.affine), points)
     expected = ndimage.map_coordinates(data, voxels.T, order=1) * 4000 / np.percentile(data, 99.5)
     np.testing.assert_allclose(values[rows, middle, middle], expected, atol=1.0)
+
+
+def test_imported_regions_name_contacts_once_the_ct_is_aligned(case_folder, server, wire):
+    def regions(electrodes: list[dict]) -> set[str]:
+        return {contact["region"] for e in electrodes for contact in e["contacts"]}
+
+    call(server, "case.open", folder=str(case_folder))
+    propose(server, wire)
+    labels = nib.load(case_folder.parent / "labels.nii.gz")
+
+    job = call(server, "segmentation.import", path=labels.get_filename())["job"]
+    imported = events_until(wire, job, "done")[-1]["result"]
+    assert regions(imported["electrodes"]) == {""}
+    aligned = call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())["electrodes"]
+
+    assert regions(aligned) <= set(BRAIN_NAMES.values()) | {"background"}
+    contact = aligned[0]["contacts"][0]
+    voxel = nib.affines.apply_affine(np.linalg.inv(labels.affine), contact["position"])
+    label = int(np.asarray(labels.dataobj)[tuple(np.rint(voxel).astype(int))])
+    assert contact["region"] == BRAIN_NAMES[label]
+
+    shutil.rmtree(case_folder / "derived")
+    call(server, "case.open", folder=str(case_folder))
+    events_until(wire, "j3", "done")
+    assert all((case_folder / file).exists() for file in imported["surfaces"].values())
+
+
+def test_a_scan_is_refused_as_a_segmentation(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+
+    t1 = str(case_folder / "scans/t1.nii.gz")
+    job = call(server, "segmentation.import", path=t1)["job"]
+
+    assert events_until(wire, job, "failed")[-1]["error"]["code"] == "invalid_scan"
+    call(server, "case.close")
+    assert sorted(path.name for path in case_folder.iterdir()) == ["case.json", "scans"]
 
 
 def test_head_surface_surrounds_every_contact(case_folder, server, wire):

@@ -8,7 +8,8 @@ export interface Scan {
   name: string
   kind: 't1' | 'ct' | 'other'
   file: string
-  to_t1: Matrix
+  /** From the scan's own space to that of the CT, which never moves. */
+  to_ct: Matrix
   alignment: 'identity' | 'auto' | 'manual'
   alignment_checked: boolean
 }
@@ -65,7 +66,6 @@ export interface Frame {
   v: Point
 }
 
-/** A scan resampled along an electrode; the files hold int16 values of `shape`, C order. */
 /** The T1 and the CT further out from the path, and coarser. */
 export interface WideBlock {
   t1: string
@@ -76,6 +76,7 @@ export interface WideBlock {
   half_width_mm: number
 }
 
+/** The CT resampled along an electrode; the files hold int16 values of `shape`, C order. */
 export interface Block {
   ct: string
   /** Null until the CT and the T1 are aligned. */
@@ -110,9 +111,10 @@ export interface ElectrodeList {
   electrodes: Electrode[]
 }
 
-/** The answer to every change of a scan's matrix: the electrodes move with the CT. */
+/** The answer to a change of one scan's matrix. Scans aligned to the T1 move with it. */
 export interface Placement extends ElectrodeList {
-  scan: Scan
+  scan_id: string
+  scans: Scan[]
 }
 
 interface JobEventBase {

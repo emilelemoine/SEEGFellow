@@ -44,8 +44,7 @@ def compare_case(
 ) -> CaseComparison:
     """Find the electrodes of a case again and compare them with its reviewed ones."""
     store = CaseStore.open(folder)
-    scan = store.scan("ct")
-    ct = load_volume(folder / scan.file, np.float32).with_world(np.array(scan.to_t1))
+    ct = load_volume(folder / store.scan("ct").file, np.float32)
     fresh, _ = propose_electrodes(ct, params)
 
     reference = [electrode for electrode in store.data.electrodes if electrode.reviewed]

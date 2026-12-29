@@ -194,7 +194,7 @@ export class SliceScene {
 
     const position = this.nv.volumes.length > 0 ? this.position() : this.firstCentre
     images.forEach((image, i) => {
-      image.setAffine(multiply(scans[i].to_t1, image.originalAffine!))
+      image.setAffine(multiply(scans[i].to_ct, image.originalAffine!))
       image.opacity = i === 0 ? 1 : overlayOpacity
     })
     this.nv.volumes = images

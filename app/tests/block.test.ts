@@ -19,7 +19,7 @@ test.each([
   { s: 0.37, u: 1.5, v: -2.2 },
   { s: 22.81, u: -6.4, v: 7.1 },
   { s: 49.6, u: 3, v: 0 },
-])('block coordinates come back from T1 space: %o', (start) => {
+])('block coordinates come back from CT space: %o', (start) => {
   const back = toBlock(bent, toWorld(bent, start))
   for (const axis of ['s', 'u', 'v'] as const) {
     expect(Math.abs(back[axis] - start[axis])).toBeLessThan(0.01)

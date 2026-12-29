@@ -157,10 +157,9 @@ function showCase(opened: Case, isNew = false): void {
   void queueFirstJobs(opened, isNew)
 }
 
-/** In this order: electrodes are found in a CT that is already in its place. */
 async function queueFirstJobs({ proposed }: Case, isNew: boolean): Promise<void> {
-  if (isNew) await alignAutomatically('ct')
   if (!proposed) await findElectrodes()
+  if (isNew) await alignAutomatically('t1')
 }
 
 export async function createCase(params: NewCaseParams): Promise<void> {
@@ -244,12 +243,12 @@ export function movingScan({ case: opened, alignScan }: State): Scan | undefined
   return opened?.scans.find((scan) => scan.id === alignScan)
 }
 
-/** Shows the T1 with the scan over it, for the keys to move. */
+/** Shows the scan over the one it is aligned to, for the keys to move. */
 export function startAligning(id: string): void {
   setState({
     mode: 'align',
     alignScan: id,
-    shownScan: 't1',
+    shownScan: id === 't1' ? 'ct' : 't1',
     overlayScan: id,
     overlayOpacity: ALIGN_OPACITY,
     view: isPlane(state.view) ? state.view : 'axial',
@@ -257,7 +256,7 @@ export function startAligning(id: string): void {
   })
 }
 
-/** Back to the plain T1. The scan stays where it was put. */
+/** Back to the plain scan under it. The scan stays where it was put. */
 export function leaveAligning(): void {
   if (state.mode === 'align') setState({ mode: 'browse', alignScan: null, overlayScan: null })
 }
@@ -281,7 +280,7 @@ function moveScan(change: (matrix: Matrix, plane: Plane) => Matrix): void {
   const scan = movingScan(state)
   if (!scan || !isPlane(state.view)) return
   if (state.unsentMove && state.unsentMove.scanId !== scan.id) void sendMove()
-  const from = state.unsentMove?.scanId === scan.id ? state.unsentMove.matrix : scan.to_t1
+  const from = state.unsentMove?.scanId === scan.id ? state.unsentMove.matrix : scan.to_ct
   setState({ unsentMove: { scanId: scan.id, matrix: change(from, state.view) } })
   clearTimeout(moveTimer)
   moveTimer = setTimeout(() => void sendMove(), KEYS_STILL_MS)
@@ -292,8 +291,8 @@ async function sendMove(): Promise<void> {
   clearTimeout(moveTimer)
   const move = state.unsentMove
   if (!move) return
-  const { scanId: scan_id, matrix: to_t1 } = move
-  const placed = await ask<Placement>('scan.set_matrix', { scan_id, to_t1 })
+  const { scanId: scan_id, matrix: to_ct } = move
+  const placed = await ask<Placement>('scan.set_matrix', { scan_id, to_ct })
   if (placed) takePlacement(placed)
   if (state.unsentMove === move) setState({ unsentMove: null })
 }
@@ -313,7 +312,7 @@ export async function acceptAlignment(): Promise<void> {
   const scan = movingScan(state)
   // A scan that was right from the start still has to be told from one never aligned.
   if (scan?.alignment === 'identity' && !state.unsentMove) {
-    setState({ unsentMove: { scanId: scan.id, matrix: scan.to_t1 } })
+    setState({ unsentMove: { scanId: scan.id, matrix: scan.to_ct } })
   }
   await sendMove()
   const accepted = await ask<Scan>('scan.accept_alignment', { scan_id: id })
@@ -322,23 +321,22 @@ export async function acceptAlignment(): Promise<void> {
   if (state.alignScan === id) leaveAligning()
 }
 
-function takePlacement({ scan, electrodes }: Placement): void {
-  if (scan.kind === 'ct') setState({ newTarget: null }) // it was clicked where the CT was
-  setElectrodes(electrodes, state.contactNumber, withScan(scan))
+function takePlacement({ scans, electrodes }: Placement): void {
+  setElectrodes(electrodes, state.contactNumber, scans)
 }
 
 function withScan(changed: Scan): Scan[] {
   return (state.case?.scans ?? []).map((scan) => (scan.id === changed.id ? changed : scan))
 }
 
-export function ctIsUnaligned({ case: opened }: State): boolean {
-  return opened?.scans.some((scan) => scan.kind === 'ct' && scan.alignment === 'identity') ?? false
+export function t1IsUnaligned({ case: opened }: State): boolean {
+  return opened?.scans.some((scan) => scan.kind === 't1' && scan.alignment === 'identity') ?? false
 }
 
-/** Changes whenever the CT moves, and with it all that was made from it. */
-export function ctPlace({ case: opened }: State): string {
-  const ct = opened?.scans.find((scan) => scan.kind === 'ct')
-  return ct ? `${ct.alignment} ${ct.to_t1.join()}` : ''
+/** Changes whenever the T1 moves, and with it all that was made from it. */
+export function t1Place({ case: opened }: State): string {
+  const t1 = opened?.scans.find((scan) => scan.kind === 't1')
+  return t1 ? `${t1.alignment} ${t1.to_ct.join()}` : ''
 }
 
 // Electrodes
@@ -654,7 +652,7 @@ export function handleEvent(event: EngineEvent): void {
     setElectrodes((event.result as ElectrodeList).electrodes)
   } else if (event.state === 'done' && event.name === 'align') {
     const placed = event.result as Placement
-    if (state.unsentMove?.scanId === placed.scan.id) setState({ unsentMove: null })
+    if (state.unsentMove?.scanId === placed.scan_id) setState({ unsentMove: null })
     takePlacement(placed)
   } else if (event.state === 'done' && event.name === 'add_scan' && state.case) {
     const scans = [...state.case.scans, event.result as Scan]

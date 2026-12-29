@@ -36,7 +36,7 @@ SEARCH_KEPT = 5
 SEARCH_SHARE = 0.5
 SEARCH_PROGRESS = 0.3
 ROTATION_TOLERANCE = 1e-4
-MESSAGE = "Aligning the scan to the T1"
+MESSAGE = "Aligning the scans"
 
 
 def register_rigid(

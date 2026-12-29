@@ -5,11 +5,11 @@ import type { Rect } from './alongLayout'
 import { drawMarks } from './marks'
 import {
   clickSlice,
-  ctIsUnaligned,
   getState,
   isPlane,
   setState,
   startAligning,
+  t1IsUnaligned,
   useStore,
 } from './store'
 
@@ -26,12 +26,12 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
   const over = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const move = useStore((s) => s.unsentMove)
   const overlay = useMemo(
-    () => (over && move?.scanId === over.id ? { ...over, to_t1: move.matrix } : over),
+    () => (over && move?.scanId === over.id ? { ...over, to_ct: move.matrix } : over),
     [over, move],
   )
   const isAligning = useStore((s) => s.mode === 'align')
   const isMisplaced = useStore(
-    (s) => ctIsUnaligned(s) && (s.shownScan !== 'ct' || s.overlayScan !== null),
+    (s) => t1IsUnaligned(s) && (s.shownScan !== 'ct' || s.overlayScan !== null),
   )
   const opacity = useStore((s) => s.overlayOpacity)
   const centre = useStore((s) => s.centre)
@@ -106,9 +106,9 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
       {isAligning && <AlignPanel />}
       {isMisplaced && !isAligning && (
         <div className="view-warning">
-          <p>The CT is not aligned to the T1. Contacts are not in their true place on this scan.</p>
-          <button className="button" onClick={() => startAligning('ct')}>
-            Align CT
+          <p>The T1 is not aligned to the CT. Contacts are not in their true place on this scan.</p>
+          <button className="button" onClick={() => startAligning('t1')}>
+            Align T1
           </button>
         </div>
       )}

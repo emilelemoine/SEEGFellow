@@ -329,13 +329,18 @@ def make_phantom_case(folder: Path) -> None:
     save_volume(labels, folder.with_name(f"{folder.name}-labels.nii.gz"))
 
 
+def head_to_t1() -> np.ndarray:
+    """The 4x4 matrix from the head, which is also the CT's space, to the T1's world."""
+    matrix = np.eye(4)
+    turn = np.radians(T1_HEAD_TURN_DEG) * T1_HEAD_TURN_AXIS
+    matrix[:3, :3] = Rotation.from_rotvec(turn).as_matrix()
+    matrix[:3, 3] = T1_HEAD_MOVE_MM
+    return matrix
+
+
 def _t1_and_labels() -> tuple[Volume, Volume]:
     affine = _centred_affine(T1_SHAPE, T1_VOXEL_MM, (0.0, 0.0, 0.0))
-    head_to_t1 = np.eye(4)
-    turn = np.radians(T1_HEAD_TURN_DEG) * T1_HEAD_TURN_AXIS
-    head_to_t1[:3, :3] = Rotation.from_rotvec(turn).as_matrix()
-    head_to_t1[:3, 3] = T1_HEAD_MOVE_MM
-    voxel_to_head = np.linalg.inv(head_to_t1) @ affine
+    voxel_to_head = np.linalg.inv(head_to_t1()) @ affine
 
     image = np.interp(_head(T1_SHAPE, voxel_to_head), CT_HU, T1_GREY)
     image = ndimage.gaussian_filter(image, T1_BLUR_MM)

@@ -1,4 +1,4 @@
-/** Small moves of a scan in T1 space, as seen in one plane. */
+/** Small moves of a scan in CT space, as seen in one plane. */
 
 import type { Matrix, Point } from '../shared/protocol'
 import { AXES, type Plane } from './planes'

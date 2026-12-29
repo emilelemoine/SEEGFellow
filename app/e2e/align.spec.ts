@@ -3,7 +3,7 @@ import { test } from './app'
 
 const JOBS_TIMEOUT_MS = 40_000
 
-test('the CT is aligned, moved by keys and accepted, and stays so', async ({ page }) => {
+test('the T1 is aligned, moved by keys and accepted, and stays so', async ({ page }) => {
   await expect(page.locator('.row')).toHaveCount(4, { timeout: JOBS_TIMEOUT_MS })
   await page.keyboard.press('1')
   await expect(page.locator('.view-warning')).toBeVisible()
@@ -28,10 +28,10 @@ test('the CT is aligned, moved by keys and accepted, and stays so', async ({ pag
   await expect(page.locator('.view-warning')).toHaveCount(0)
 })
 
-test('a CT that is right from the start can be accepted as it is', async ({ page }) => {
+test('a T1 that is right from the start can be accepted as it is', async ({ page }) => {
   await expect(page.locator('.row')).toHaveCount(4, { timeout: JOBS_TIMEOUT_MS })
   await page.keyboard.press('1')
-  await page.getByRole('button', { name: 'Align CT' }).click()
+  await page.getByRole('button', { name: 'Align T1' }).click()
   await page.keyboard.press('Enter')
 
   await expect(page.locator('.align-panel')).toHaveCount(0)

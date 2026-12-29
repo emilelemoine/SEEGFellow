@@ -24,7 +24,7 @@ export function ScanChip({ scan }: { scan: Scan }) {
         title={isOverlay ? `${scan.name}, laid over the shown scan` : scan.name}
         aria-pressed={isShown}
         onClick={(event) => (event.shiftKey ? toggleOverlay(scan.id) : showScan(scan.id))}
-        onContextMenu={scan.kind === 't1' ? undefined : openMenu}
+        onContextMenu={scan.kind === 'ct' ? undefined : openMenu}
       >
         <span className="chip-name">{scan.name}</span>
       </button>
@@ -37,7 +37,7 @@ export function ScanChip({ scan }: { scan: Scan }) {
           Check alignment
         </button>
       )}
-      {scan.kind !== 't1' && (
+      {scan.kind !== 'ct' && (
         <div
           ref={menu}
           id={menuId}

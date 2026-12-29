@@ -17,7 +17,7 @@ from scipy import ndimage
 
 from seegfellow.jobs import JobRunner
 from seegfellow.path import Path3D
-from seegfellow.phantom import make_phantom_case
+from seegfellow.phantom import head_to_t1, make_phantom_case
 from seegfellow.server import Server, claim_protocol_stream
 
 JOB_SECONDS = 0.2
@@ -315,59 +315,88 @@ SHIFT = np.array(
 )
 
 
-def through(matrix: np.ndarray, electrode: dict) -> np.ndarray:
-    return positions(electrode) @ matrix[:3, :3].T + matrix[:3, 3]
+def through(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
+    return points @ matrix[:3, :3].T + matrix[:3, 3]
 
 
-def test_changing_the_ct_matrix_moves_electrodes_with_it(case_folder, server, wire):
-    call(server, "case.open", folder=str(case_folder))
-    propose(server, wire)
-    turned = call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())["electrodes"]
-
-    shifted = call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())["electrodes"]
-
-    change = SHIFT @ np.linalg.inv(TURN)
-    for old, new in zip(turned, shifted, strict=True):
-        np.testing.assert_allclose(positions(new), through(change, old), atol=1e-6)
-    refitted = call(server, "electrode.refit", id=shifted[0]["id"], keep_manual=False)
-    np.testing.assert_allclose(positions(refitted), positions(shifted[0]), atol=0.2)
-
-
-def test_an_electrode_added_after_the_ct_moved_finds_its_metal(case_folder, server, wire):
-    call(server, "case.open", folder=str(case_folder))
-    found = propose(server, wire)[0]
-    moved = call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())["electrodes"][0]
-    call(server, "electrode.delete", id=found["id"])
-
-    ends = positions(moved)[[0, -1]] + (0.0, 0.0, 2.0)  # the contacts are found by their spots
-    added = call(server, "electrode.add", target=ends[0].tolist(), entry=ends[1].tolist())
-
-    np.testing.assert_allclose(positions(added), positions(moved), atol=0.2)
-
-
-def test_undo_after_a_matrix_change_stays_in_the_new_frame(case_folder, server, wire):
+def test_moving_the_t1_leaves_the_electrodes_and_the_ct_cannot_move(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     before = propose(server, wire)
-    call(server, "electrode.slide", id=before[0]["id"], delta_mm=2.0)
-    call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())
 
-    undone = call(server, "undo")["electrodes"]
+    placed = call(server, "scan.set_matrix", scan_id="t1", to_ct=TURN.tolist())
 
-    for old, new in zip(before, undone, strict=True):
-        np.testing.assert_allclose(positions(new), through(TURN, old), atol=1e-6)
+    assert placed["electrodes"] == before
+    assert placed["scan_id"] == "t1"
+    params = {"scan_id": "ct", "to_ct": TURN.tolist()}
+    reply = server.handle({"id": 1, "method": "scan.set_matrix", "params": params})
+    assert reply["error"]["code"] == "bad_request"
+
+
+def test_the_t1_is_laid_on_the_ct(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+
+    job = call(server, "scan.align", scan_id="t1", from_current=False)["job"]
+    t1, ct = events_until(wire, job, "done")[-1]["result"]["scans"]
+
+    # The head is close to round, so its centre is well placed but its turn is not.
+    centre_in_t1 = head_to_t1()[:3, 3]
+    np.testing.assert_allclose(through(np.array(t1["to_ct"]), centre_in_t1), 0.0, atol=0.3)
+    assert (t1["alignment"], t1["alignment_checked"]) == ("auto", False)
+    assert ct["to_ct"] == np.eye(4).tolist()
+
+    job = call(server, "scan.align", scan_id="t1", from_current=True)["job"]
+    again = events_until(wire, job, "done")[-1]["result"]["scans"][0]
+    np.testing.assert_allclose(through(np.array(again["to_ct"]), centre_in_t1), 0.0, atol=0.3)
+
+
+def test_a_case_with_the_t1_fixed_is_opened_with_the_ct_fixed(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    found = propose(server, wire)
+    call(server, "case.close")
+    file = case_folder / "case.json"
+    old = json.loads(file.read_text())
+    old["schema"] = 1
+    t1, ct = old["scans"]
+    other = {**t1, "id": "s1", "name": "FLAIR", "kind": "other", "file": "scans/s1.nii.gz"}
+    old["scans"].append(other)
+    for scan, matrix in ((t1, np.eye(4)), (ct, TURN), (other, SHIFT)):
+        del scan["to_ct"]
+        scan["to_t1"] = matrix.tolist()
+    t1.update(alignment="identity", alignment_checked=True)
+    ct.update(alignment="manual", alignment_checked=True)
+    other.update(alignment="auto", alignment_checked=False)
+    for electrode in old["electrodes"]:
+        electrode["path"] = through(TURN, np.array(electrode["path"])).tolist()
+        for end in ("target", "entry"):
+            electrode[end] = through(TURN, np.array(electrode[end])).tolist()
+        for contact in electrode["contacts"]:
+            contact["position"] = through(TURN, np.array(contact["position"])).tolist()
+    file.write_text(json.dumps(old))
+
+    opened = call(server, "case.open", folder=str(case_folder))
+
+    for before, after in zip(found, opened["electrodes"], strict=True):
+        np.testing.assert_allclose(positions(after), positions(before), atol=1e-6)
+        np.testing.assert_allclose(after["path"], before["path"], atol=1e-6)
+    t1, ct, other = opened["scans"]
+    np.testing.assert_allclose(t1["to_ct"], np.linalg.inv(TURN), atol=1e-9)
+    np.testing.assert_allclose(other["to_ct"], np.linalg.inv(TURN) @ SHIFT, atol=1e-9)
+    assert ct["to_ct"] == np.eye(4).tolist()
+    checked = [(scan["alignment"], scan["alignment_checked"]) for scan in opened["scans"]]
+    assert checked == [("manual", True), ("identity", True), ("auto", False)]
 
 
 def test_align_result_is_discarded_if_the_scan_moved(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
-    job = call(server, "scan.align", scan_id="ct", from_current=False)["job"]
+    job = call(server, "scan.align", scan_id="t1", from_current=False)["job"]
     events_until(wire, job, "running")
-    call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())
+    call(server, "scan.set_matrix", scan_id="t1", to_ct=TURN.tolist())
 
     failed = events_until(wire, job, "failed")[-1]
 
     assert failed["error"]["code"] == "stale"
-    ct = call(server, "case.open", folder=str(case_folder))["scans"][1]
-    assert ct["to_t1"] == TURN.tolist()
+    t1 = call(server, "case.open", folder=str(case_folder))["scans"][0]
+    assert t1["to_ct"] == TURN.tolist()
 
 
 def test_a_job_queued_before_a_new_case_does_not_touch_it(case_folder, server, wire):
@@ -375,13 +404,14 @@ def test_a_job_queued_before_a_new_case_does_not_touch_it(case_folder, server, w
     scans = {scan: str(case_folder / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
     call(server, "case.create", folder=str(case_folder.parent / "new"), name="New", **scans)
 
-    job = call(server, "scan.align", scan_id="ct", from_current=False)["job"]
+    job = call(server, "scan.align", scan_id="t1", from_current=False)["job"]
 
     assert events_until(wire, job, "failed")[-1]["error"]["code"] == "no_case"
 
 
-def test_added_scan_is_laid_on_the_t1_and_can_be_removed(case_folder, server, wire):
-    opened = call(server, "case.open", folder=str(case_folder))
+def test_added_scan_is_laid_on_the_t1_moves_with_it_and_can_be_removed(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    call(server, "scan.set_matrix", scan_id="t1", to_ct=TURN.tolist())
     t1 = nib.load(case_folder / "scans/t1.nii.gz")
     elsewhere = case_folder.parent / "elsewhere.nii.gz"
     nib.save(nib.Nifti1Image(np.asarray(t1.dataobj), SHIFT @ t1.affine), elsewhere)
@@ -390,9 +420,15 @@ def test_added_scan_is_laid_on_the_t1_and_can_be_removed(case_folder, server, wi
     added = events_until(wire, job, "done")[-1]["result"]
 
     assert (added["id"], added["alignment"], added["alignment_checked"]) == ("s1", "auto", False)
-    np.testing.assert_allclose(added["to_t1"], np.linalg.inv(SHIFT), atol=0.1)
+    np.testing.assert_allclose(added["to_ct"], TURN @ np.linalg.inv(SHIFT), atol=0.1)
+    placed = call(server, "scan.set_matrix", scan_id="t1", to_ct=np.eye(4).tolist())
+    to_t1 = np.linalg.inv(TURN) @ added["to_ct"]
+    np.testing.assert_allclose(placed["scans"][2]["to_ct"], to_t1, atol=1e-6)
     call(server, "scan.remove", scan_id="s1")
-    assert call(server, "case.open", folder=str(case_folder))["scans"] == opened["scans"]
+    assert [scan["id"] for scan in call(server, "case.open", folder=str(case_folder))["scans"]] == [
+        "t1",
+        "ct",
+    ]
     assert sorted(f.name for f in (case_folder / "scans").iterdir()) == ["ct.nii.gz", "t1.nii.gz"]
 
 
@@ -400,7 +436,7 @@ def test_wide_block_shows_the_t1_and_the_ct_at_the_contacts(case_folder, server,
     call(server, "case.open", folder=str(case_folder))
     electrode = propose(server, wire)[0]
     assert call(server, "electrode.block", id=electrode["id"])["wide"] is None
-    call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())
+    call(server, "scan.set_matrix", scan_id="t1", to_ct=SHIFT.tolist())
 
     block = call(server, "electrode.block", id=electrode["id"])
 
@@ -411,18 +447,17 @@ def test_wide_block_shows_the_t1_and_the_ct_at_the_contacts(case_folder, server,
     rows = np.rint(np.arange(len(points)) / wide["mm_per_px"]).astype(int)
     t1 = nib.load(case_folder / "scans/t1.nii.gz")
     data = np.asarray(t1.dataobj, dtype=float)
-    voxels = nib.affines.apply_affine(np.linalg.inv(t1.affine), points)
+    voxels = nib.affines.apply_affine(np.linalg.inv(SHIFT @ t1.affine), points)
     expected = ndimage.map_coordinates(data, voxels.T, order=1) * 4000 / np.percentile(data, 99.5)
     np.testing.assert_allclose(values[rows, middle, middle], expected, atol=1.0)
 
-    moved = call(server, "case.open", folder=str(case_folder))["electrodes"][0]
-    s, _ = Path3D(np.array(moved["path"])).project(positions(moved))
+    s, _ = Path3D(np.array(electrode["path"])).project(positions(electrode))
     at_contacts = np.rint((s - wide["s0_mm"]) / wide["mm_per_px"]).astype(int)
     ct_values = np.fromfile(case_folder / wide["ct"], "<i2").reshape(wide["shape"])
     assert (ct_values[at_contacts, middle, middle] > 2000).all()
 
 
-def test_imported_regions_name_contacts_once_the_ct_is_aligned(case_folder, server, wire):
+def test_imported_regions_name_contacts_once_the_t1_is_aligned(case_folder, server, wire):
     def regions(electrodes: list[dict]) -> set[str]:
         return {contact["region"] for e in electrodes for contact in e["contacts"]}
 
@@ -433,11 +468,11 @@ def test_imported_regions_name_contacts_once_the_ct_is_aligned(case_folder, serv
     job = call(server, "segmentation.import", path=labels.get_filename())["job"]
     imported = events_until(wire, job, "done")[-1]["result"]
     assert regions(imported["electrodes"]) == {""}
-    aligned = call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())["electrodes"]
+    aligned = call(server, "scan.set_matrix", scan_id="t1", to_ct=SHIFT.tolist())["electrodes"]
 
     assert regions(aligned) <= set(BRAIN_NAMES.values()) | {"background"}
     contact = aligned[0]["contacts"][0]
-    voxel = nib.affines.apply_affine(np.linalg.inv(labels.affine), contact["position"])
+    voxel = nib.affines.apply_affine(np.linalg.inv(SHIFT @ labels.affine), contact["position"])
     label = int(np.asarray(labels.dataobj)[tuple(np.rint(voxel).astype(int))])
     assert contact["region"] == BRAIN_NAMES[label]
 

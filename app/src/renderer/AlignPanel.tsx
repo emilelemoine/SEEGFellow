@@ -6,7 +6,7 @@ export function AlignPanel() {
   if (!scan) return null
   return (
     <div className="align-panel">
-      <p>Aligning {scan.name} to the T1</p>
+      <p>Aligning {scan.name} to the {scan.kind === 't1' ? 'CT' : 'T1'}</p>
       <p className="quiet">Arrows move it, Q and W turn it, with Shift for less. X hides it.</p>
       <div className="align-actions">
         <button

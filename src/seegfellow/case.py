@@ -14,7 +14,8 @@ import numpy as np
 
 from seegfellow.model import Electrode, Point
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+T1_SPACE_SCHEMA = 1  # the T1 was the fixed scan, and electrodes were in its space
 CASE_FILE = "case.json"
 UNDO_DEPTH = 50
 
@@ -33,9 +34,9 @@ class Scan:
     name: str  # shown in the UI
     kind: Literal["t1", "ct", "other"]
     file: str  # relative path, "scans/<id>.nii.gz"
-    to_t1: list[list[float]]  # 4x4, scan world -> T1 space; identity for the T1
+    to_ct: list[list[float]]  # 4x4, scan world -> CT space; identity for the CT
     alignment: Literal["identity", "auto", "manual"]
-    alignment_checked: bool  # always true for the T1
+    alignment_checked: bool  # always true for the CT
 
     @classmethod
     def unaligned(cls, scan_id: str, name: str, kind: Literal["t1", "ct", "other"]) -> Scan:
@@ -44,9 +45,9 @@ class Scan:
             name=name,
             kind=kind,
             file=f"scans/{scan_id}.nii.gz",
-            to_t1=np.eye(4).tolist(),
+            to_ct=np.eye(4).tolist(),
             alignment="identity",
-            alignment_checked=kind == "t1",
+            alignment_checked=kind == "ct",
         )
 
 
@@ -98,9 +99,12 @@ class CaseStore:
             raise NotFound("This folder does not hold a case.") from error
         except (OSError, ValueError) as error:
             raise CaseError("The case file could not be read.") from error
-        if not isinstance(data, dict) or data.get("schema") != SCHEMA_VERSION:
+        schema = data.get("schema") if isinstance(data, dict) else None
+        if schema not in (T1_SPACE_SCHEMA, SCHEMA_VERSION):
             raise CaseError("This case was made with another version of the app.")
         try:
+            if schema == T1_SPACE_SCHEMA:
+                data = _in_ct_space(data)
             return cls(folder, CaseData.from_json(data))
         except (KeyError, TypeError) as error:
             raise CaseError("The case file is damaged.") from error
@@ -144,11 +148,6 @@ class CaseStore:
         self.data.electrodes = self._redo.pop()
         return True
 
-    def move_electrodes(self, matrix: np.ndarray) -> None:
-        """Apply a 4x4 matrix to the electrodes, now and in every undo and redo entry."""
-        for entry in (self.data.electrodes, *self._undo, *self._redo):
-            entry[:] = [moved(electrode, matrix) for electrode in entry]
-
 
 def require_free(folder: Path) -> None:
     """Raise `CaseError` unless a new case can be written to `folder`."""
@@ -156,7 +155,29 @@ def require_free(folder: Path) -> None:
         raise CaseError(f"{folder.name} already exists and is not empty. Choose another name.")
 
 
-def moved(electrode: Electrode, matrix: np.ndarray) -> Electrode:
+def _in_ct_space(data: dict) -> dict:
+    """A case of `T1_SPACE_SCHEMA` with the CT fixed in place of the T1."""
+    ct = next(scan for scan in data["scans"] if scan["kind"] == "ct")
+    t1_to_ct = np.linalg.inv(ct["to_t1"])
+    scans = []
+    for old in data["scans"]:
+        scan = {key: value for key, value in old.items() if key != "to_t1"}
+        scan["to_ct"] = (t1_to_ct @ old["to_t1"]).tolist()
+        if scan["kind"] == "ct":
+            fixed = Scan.unaligned(scan["id"], scan["name"], "ct")
+            scan = {**asdict(fixed), "file": scan["file"]}
+        elif scan["kind"] == "t1":  # how well these two fit was noted on the CT
+            scan["alignment"] = ct["alignment"]
+            scan["alignment_checked"] = ct["alignment_checked"]
+        scans.append(scan)
+    electrodes = [
+        _moved(Electrode.from_json(electrode), t1_to_ct).to_json()
+        for electrode in data["electrodes"]
+    ]
+    return {**data, "schema": SCHEMA_VERSION, "scans": scans, "electrodes": electrodes}
+
+
+def _moved(electrode: Electrode, matrix: np.ndarray) -> Electrode:
     """The electrode with every point taken through a 4x4 matrix."""
 
     def move(point: Point) -> Point:

@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import type { Rect } from './alongLayout'
 import { HeadScene } from './nv'
 import { contactAt, drawOverview } from './overviewMarks'
-import { ctPlace, getState, makeHeadSurface, selectContactOf, setState, useStore } from './store'
+import { getState, makeHeadSurface, selectContactOf, setState, useStore } from './store'
 
 const CLICK_SLACK_PX = 3
 
@@ -12,8 +12,7 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
   const marks = useRef<HTMLCanvasElement>(null)
   const pressed = useRef({ x: 0, y: 0 })
   const [scene, setScene] = useState<HeadScene | null>(null)
-  const place = useStore(ctPlace)
-  const drawnPlace = useRef<string | null>(null)
+  const isAsked = useRef(false)
   const [isWanted, setIsWanted] = useState(false)
   const [note, setNote] = useState('Drawing the head...')
 
@@ -28,10 +27,9 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
     return () => created.dispose()
   }, [isWanted])
 
-  // The head is made from the CT, so it is made again wherever the CT is moved to.
   useEffect(() => {
-    if (!scene || !isVisible || drawnPlace.current === place) return
-    drawnPlace.current = place
+    if (!scene || !isVisible || isAsked.current) return
+    isAsked.current = true
     const load = async () => {
       const file = await makeHeadSurface()
       if (file) await scene.showHead(file)
@@ -40,7 +38,7 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
     void load().catch(() =>
       setState({ error: { message: 'The head could not be shown.', retry: null } }),
     )
-  }, [scene, isVisible, place])
+  }, [scene, isVisible])
 
   const changes = [
     useStore((s) => s.case?.electrodes),

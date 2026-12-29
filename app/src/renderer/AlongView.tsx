@@ -24,13 +24,13 @@ import {
 import { startDrawing } from './marks'
 import {
   addContact,
-  ctPlace,
   type BlockData,
   loadBlock,
   moveContact,
   selectContact,
   selectedElectrode,
   slideElectrode,
+  t1Place,
   useStore,
 } from './store'
 
@@ -76,8 +76,7 @@ function AlongElectrode({ electrode, size }: { electrode: Electrode; size: Size 
   const [ctWindow, setCtWindow] = useState(CT_WINDOW)
   const [drag, setDrag] = useState<Drag | null>(null)
   const pressed = useRef({ x: 0, y: 0 })
-  const ctIsAt = useStore(ctPlace)
-  useEffect(() => setDrag(null), [electrode.id, ctIsAt])
+  useEffect(() => setDrag(null), [electrode.id])
 
   const layout = useMemo(
     () => (loaded ? layOut(size, loaded.block, zoom) : null),
@@ -237,7 +236,7 @@ function AlongElectrode({ electrode, size }: { electrode: Electrode; size: Size 
             )}
         </g>
         <SquareFrame rect={layout.ctSquare} name="CT across the path" />
-        <SquareFrame rect={layout.t1Square} name={loaded.wide ? 'T1 and CT, wider' : 'T1: align the CT first'} />
+        <SquareFrame rect={layout.t1Square} name={loaded.wide ? 'T1 and CT, wider' : 'T1: not aligned yet'} />
         {showMarks && current && (
           <CrossMark rect={layout.ctSquare} at={current.at} halfMm={block.half_width_mm} />
         )}
@@ -336,11 +335,11 @@ function keepInside(point: BlockPoint, block: Block): BlockPoint {
   }
 }
 
-/** The block of this electrode, never of the one before; asked for again when it or the CT moves. */
+/** The block of this electrode, never of the one before; asked for again when it or the T1 moves. */
 function useBlock({ id, path }: Electrode): BlockData | null {
   const [loaded, setLoaded] = useState<{ id: string; data: BlockData } | null>(null)
   const pathKey = path.join()
-  const place = useStore(ctPlace)
+  const place = useStore(t1Place)
   useEffect(() => {
     let isCurrent = true
     void loadBlock(id, () => isCurrent).then((data) => {

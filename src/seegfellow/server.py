@@ -21,7 +21,7 @@ import numpy as np
 
 from seegfellow import __version__
 from seegfellow.anatomy import as_segmentation, hemisphere_surfaces, label_points
-from seegfellow.case import CaseError, CaseStore, NotFound, Scan, moved, require_free
+from seegfellow.case import CaseError, CaseStore, NotFound, Scan, require_free
 from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.edits import (
     EditError,
@@ -76,10 +76,11 @@ def claim_protocol_stream() -> TextIO:
 @dataclass
 class _OpenCase:
     store: CaseStore
-    ct: Volume | None = None  # in T1 space, once it has been read
-    spots: list[Spot] | None = None  # metal in the CT, in T1 space, once it has been looked for
-    t1: Volume | None = None  # scaled for the along-electrode view, once it has been read
-    segmentation: Volume | None = None  # once it has been read
+    ct: Volume | None = None  # once it has been read
+    spots: list[Spot] | None = None  # metal in the CT, once it has been looked for
+    # In CT space, once they have been read. The T1 is scaled for the along-electrode view.
+    t1: Volume | None = None
+    segmentation: Volume | None = None
 
 
 class Server:
@@ -243,7 +244,8 @@ class Server:
 
         def on_done(result: dict) -> dict:
             scan = Scan.unaligned(f"s{store.data.next_scan}", name, "other")
-            scan.to_t1, scan.alignment = result["to_t1"], "auto"
+            to_ct = np.array(store.scan("t1").to_ct) @ result["to_t1"]
+            scan.to_ct, scan.alignment = to_ct.tolist(), "auto"
             store.data.next_scan += 1
             partial.rename(store.folder / scan.file)
             store.data.scans.append(scan)
@@ -260,23 +262,31 @@ class Server:
         return {"job": job}
 
     def _scan_align(self, scan_id: str, from_current: bool) -> dict:
+        """Queue finding the scan's place: the T1 on the CT, any other scan on the T1.
+
+        Two MRIs of one head are easier to match than an MRI and a CT.
+        """
         store = self._movable_scan(scan_id)[0]
 
         def prepare() -> tuple:
-            scan = self._movable_scan(scan_id)[1]
-            t1 = store.folder / store.scan("t1").file
-            return t1, store.folder / scan.file, scan.to_t1, from_current
+            scan, t1 = self._movable_scan(scan_id)[1], store.scan("t1")
+            partner = store.scan("ct") if scan.kind == "t1" else scan
+            initial = np.linalg.inv(t1.to_ct) @ partner.to_ct if from_current else None
+            return store.folder / t1.file, store.folder / partner.file, initial, scan.to_ct
 
         def on_done(result: dict) -> dict:
             scan = self._movable_scan(scan_id)[1]
-            if scan.to_t1 != result["used"]:
+            if scan.to_ct != result["used"]:
                 raise JobError("stale", "The scan was moved while aligning. Run it again.")
-            return self._place_scan(scan, result["to_t1"], "auto")
+            to_t1 = np.array(result["to_t1"])
+            is_t1 = scan.kind == "t1"
+            to_ct = np.linalg.inv(to_t1) if is_t1 else np.array(store.scan("t1").to_ct) @ to_t1
+            return self._place_scan(scan, to_ct.tolist(), "auto")
 
         return {"job": self._submit_for_case("align", align_scan, prepare, on_done)}
 
-    def _scan_set_matrix(self, scan_id: str, to_t1: list[list[float]]) -> dict:
-        return self._place_scan(self._movable_scan(scan_id)[1], to_t1, "manual")
+    def _scan_set_matrix(self, scan_id: str, to_ct: list[list[float]]) -> dict:
+        return self._place_scan(self._movable_scan(scan_id)[1], to_ct, "manual")
 
     def _scan_accept_alignment(self, scan_id: str) -> dict:
         store, scan = self._movable_scan(scan_id)
@@ -285,44 +295,47 @@ class Server:
         return asdict(scan)
 
     def _scan_remove(self, scan_id: str) -> dict:
-        store, scan = self._movable_scan(scan_id)
-        if scan.kind == "ct":
-            raise JobError("bad_request", "The CT cannot be removed from a case.")
+        store = self._case().store
+        scan = store.scan(scan_id)
+        if scan.kind != "other":
+            raise JobError("bad_request", "The T1 and the CT cannot be removed from a case.")
         store.data.scans.remove(scan)
         store.save()
         (store.folder / scan.file).unlink(missing_ok=True)
         return {}
 
     def _movable_scan(self, scan_id: str) -> tuple[CaseStore, Scan]:
-        """A scan other than the T1, which every other scan is aligned to."""
+        """A scan other than the CT, whose space is that of the case."""
         store = self._case().store
         scan = next((scan for scan in store.data.scans if scan.id == scan_id), None)
         if scan is None:
             raise JobError("not_found", "This scan is no longer in the case.")
-        if scan.kind == "t1":
-            raise JobError("bad_request", "The T1 stays where it is. Other scans move to it.")
+        if scan.kind == "ct":
+            raise JobError("bad_request", "The CT stays where it is. Other scans move to it.")
         return store, scan
 
     def _place_scan(
-        self, scan: Scan, to_t1: list[list[float]], alignment: Literal["auto", "manual"]
+        self, scan: Scan, to_ct: list[list[float]], alignment: Literal["auto", "manual"]
     ) -> dict:
-        """Give a scan its matrix. What was found in the CT moves with the CT."""
+        """Give a scan its matrix. The scans aligned to the T1, and its regions, move with it."""
         case = self._case()
-        change = np.array(to_t1) @ np.linalg.inv(scan.to_t1)
-        scan.to_t1, scan.alignment, scan.alignment_checked = to_t1, alignment, False
-        if scan.kind == "ct":
-            case.store.move_electrodes(change)
-            case.spots = case.spots and _moved_spots(case.spots, change)
-            case.ct = case.ct and case.ct.with_world(change)
+        change = np.array(to_ct) @ np.linalg.inv(scan.to_ct)
+        scan.to_ct, scan.alignment, scan.alignment_checked = to_ct, alignment, False
+        if scan.kind == "t1":
+            for other in case.store.data.scans:
+                if other.kind == "other":
+                    other.to_ct = (change @ other.to_ct).tolist()
+            case.t1 = case.t1 and case.t1.with_world(change)
+            case.segmentation = case.segmentation and case.segmentation.with_world(change)
             self._refresh_regions()
         case.store.save()
-        return {"scan": asdict(scan), **self._electrodes_json()}
+        scans = [asdict(each) for each in case.store.data.scans]
+        return {"scan_id": scan.id, "scans": scans, **self._electrodes_json()}
 
     def _electrodes_propose(self) -> dict:
         def prepare() -> tuple:
             store = self._case().store
-            ct = store.scan("ct")
-            return store.folder / ct.file, ct.to_t1
+            return (store.folder / store.scan("ct").file,)
 
         self._case()
         return {"job": self.jobs.submit("propose", find_electrodes, prepare, self._take_proposals)}
@@ -332,11 +345,6 @@ class Server:
         data = case.store.data
         proposals = [Electrode.from_json(electrode) for electrode in result["electrodes"]]
         spots = [Spot(np.array(spot["position"]), spot["peak_hu"]) for spot in result["spots"]]
-        used, current = np.array(result["to_t1"]), np.array(case.store.scan("ct").to_t1)
-        if not np.array_equal(used, current):
-            change = current @ np.linalg.inv(used)
-            proposals = [moved(electrode, change) for electrode in proposals]
-            spots = _moved_spots(spots, change)
 
         kept = [e for e in data.electrodes if e.origin != "auto" or e.touched]
         new = [e for e in proposals if not any(_is_same_place(e, other) for other in kept)]
@@ -420,7 +428,7 @@ class Server:
         path = Path3D(np.array(store.electrode(id).path))
         start, end = -BLOCK_MARGIN_MM, path.length_mm + BLOCK_MARGIN_MM
         block = straighten(self._ct(), path, start, end)
-        is_aligned = store.scan("ct").alignment != "identity"
+        is_aligned = store.scan("t1").alignment != "identity"
 
         folder = store.folder / BLOCKS_FOLDER
         folder.mkdir(parents=True, exist_ok=True)
@@ -465,7 +473,7 @@ class Server:
         }
 
     def _head_surface(self) -> dict:
-        """Write the outside of the head in the CT, where the CT's matrix puts it now."""
+        """Write the outside of the head in the CT."""
         path = self._case().store.folder / HEAD_FILE
         path.parent.mkdir(exist_ok=True)
         save_surface(*surface_of(head_mask(self._ct()), HEAD_BLUR_VOXELS), path)
@@ -562,25 +570,28 @@ class Server:
         case = self._case()
         if case.ct is None:
             scan = case.store.scan("ct")
-            volume = load_volume(case.store.folder / scan.file, np.float32)
-            case.ct = volume.with_world(np.array(scan.to_t1))
+            case.ct = load_volume(case.store.folder / scan.file, np.float32)
         return case.ct
 
     def _t1(self) -> Volume:
         case = self._case()
         if case.t1 is None:
-            t1 = load_volume(case.store.folder / case.store.scan("t1").file, np.float32)
+            scan = case.store.scan("t1")
+            t1 = load_volume(case.store.folder / scan.file, np.float32)
             bright = np.percentile(t1.data, T1_BRIGHT_PERCENTILE)
-            case.t1 = Volume(t1.data * (T1_BRIGHT / bright), t1.affine)
+            scaled = Volume(t1.data * (T1_BRIGHT / bright), t1.affine)
+            case.t1 = scaled.with_world(np.array(scan.to_ct))
         return case.t1
 
     def _refresh_regions(self) -> None:
-        """Name the region of every contact, once there are regions and the CT is in place."""
+        """Name the region of every contact, once there are regions and the T1 is in place."""
         case = self._case()
         data = case.store.data
-        is_aligned = case.store.scan("ct").alignment != "identity"
+        t1 = case.store.scan("t1")
+        is_aligned = t1.alignment != "identity"
         if data.segmentation is not None and case.segmentation is None:
-            case.segmentation = load_volume(case.store.folder / SEGMENTATION_FILE)
+            segmentation = load_volume(case.store.folder / SEGMENTATION_FILE)
+            case.segmentation = segmentation.with_world(np.array(t1.to_ct))
         for contacts in (electrode.contacts for electrode in data.electrodes):
             regions = [""] * len(contacts)
             if contacts and case.segmentation is not None and is_aligned:
@@ -608,10 +619,6 @@ class Server:
 
     def _electrodes_json(self) -> dict:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
-
-
-def _moved_spots(spots: Sequence[Spot], matrix: np.ndarray) -> list[Spot]:
-    return [Spot(matrix[:3, :3] @ s.position + matrix[:3, 3], s.peak_hu) for s in spots]
 
 
 def _is_same_place(proposal: Electrode, other: Electrode) -> bool:
@@ -658,13 +665,12 @@ def add_scan(source: Path, dest: Path, t1: Path, progress: Callable[[float, str]
 def align_scan(
     t1: Path,
     scan: Path,
-    to_t1: list[list[float]],
-    from_current: bool,
+    initial: np.ndarray | None,
+    used: list[list[float]],
     progress: Callable[[float, str], None],
 ) -> dict:
-    """Job: the matrix that lays the scan on the T1, with the one it had at the start."""
-    initial = np.array(to_t1) if from_current else None
-    return {"to_t1": register_rigid(t1, scan, initial, progress).tolist(), "used": to_t1}
+    """Job: the matrix that lays the scan on the T1. `used` is handed back as it is."""
+    return {"to_t1": register_rigid(t1, scan, initial, progress).tolist(), "used": used}
 
 
 def import_segmentation(source: Path, folder: Path, progress: Callable[[float, str], None]) -> dict:
@@ -700,17 +706,13 @@ def make_surfaces(segmentation: Path, folder: Path, progress: Callable[[float, s
     return {}
 
 
-def find_electrodes(
-    ct_file: Path, to_t1: list[list[float]], progress: Callable[[float, str], None]
-) -> dict:
-    """Job: every electrode and metal spot in the CT, in T1 space, with the matrix used."""
+def find_electrodes(ct_file: Path, progress: Callable[[float, str], None]) -> dict:
+    """Job: every electrode and metal spot in the CT."""
     progress(0.0, "Reading the CT")
-    ct = load_volume(ct_file, np.float32).with_world(np.array(to_t1))
-    electrodes, spots = propose_electrodes(ct, progress=progress)
+    electrodes, spots = propose_electrodes(load_volume(ct_file, np.float32), progress=progress)
     return {
         "electrodes": [electrode.to_json() for electrode in electrodes],
         "spots": [{"position": s.position.tolist(), "peak_hu": float(s.peak_hu)} for s in spots],
-        "to_t1": to_t1,
     }
 
 

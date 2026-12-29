@@ -14,7 +14,7 @@ test('a third scan is added, laid over the T1, aligned and removed', async ({ pa
   await page.getByRole('button', { name: 'File...' }).click()
   const added = page.locator('.chip').nth(2)
   await expect(added).toHaveText('t1', { timeout: JOBS_TIMEOUT_MS })
-  const check = page.getByTitle('The alignment of t1 is not accepted yet')
+  const check = page.getByTitle('The alignment of t1 is not accepted yet', { exact: true })
   await expect(check).toBeVisible()
 
   await page.keyboard.press('3')

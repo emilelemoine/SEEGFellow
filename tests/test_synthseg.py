@@ -5,6 +5,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from seegfellow.anatomy import hemisphere_surfaces, label_points
+from seegfellow.synthseg import labels_from_posteriors, prepare
 from seegfellow.volume import Volume
 
 OBLIQUE = np.eye(4)
@@ -50,3 +51,25 @@ def test_surface_vertices_are_in_world_mm(tmp_path):
     for side, centre in centres.items():
         vertices = nib.load(paths[side]).agg_data("pointset")
         assert np.linalg.norm(vertices.mean(axis=0) - world_of(centre)) < 1.0
+
+
+def test_labels_return_on_the_input_grid():
+    left_inferior_anterior = np.array(
+        [[-1.0, 0, 0, 40], [0, 0, 1.0, -30], [0, -1.0, 0, 50], [0, 0, 0, 1]]
+    )
+    regions = np.zeros((41, 52, 37), np.int32)
+    regions[5:30, 8:40, 4:33] = 42
+    regions[9:20, 12:31, 9:17] = 17
+    labels = np.where(regions == 42, 2035, regions)
+    labels[5:18][regions[5:18] == 42] = 1030
+    tables = {"segmentation": [0, 17, 42], "parcellation": [0, 1030, 2035]}
+    grey = Volume(np.random.default_rng(0).random(labels.shape), left_inferior_anterior)
+
+    prepared = prepare(grey)
+    seg_post = prepared.to_network(np.equal.outer(regions, tables["segmentation"]).astype("f4"))
+    parc_post = prepared.to_network(np.equal.outer(labels, tables["parcellation"]).astype("f4"))
+    result = labels_from_posteriors(seg_post, parc_post, prepared, tables)
+
+    assert prepared.image.shape == (1, 128, 128, 128, 1)
+    np.testing.assert_array_equal(prepared.from_network(seg_post)[..., 1] > 0, regions == 17)
+    np.testing.assert_array_equal(result, labels)

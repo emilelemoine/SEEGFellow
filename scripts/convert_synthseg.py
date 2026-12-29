@@ -7,6 +7,9 @@
 """Write what the engine needs from the SynthSeg files of a FreeSurfer installation.
 
 The networks are built by FreeSurfer's own `mri_synthseg` program and saved as ONNX files.
+The ends of the two that name labels are files of their own. They make an array for each label,
+which is too much memory for a whole head at once. The blur that mri_synthseg adds after the
+last one is left to the engine for the same reason.
 """
 
 import argparse
@@ -23,8 +26,8 @@ SEGMENTATION_WEIGHTS = "synthseg_robust_2.0.h5"
 PARCELLATION_WEIGHTS = "synthseg_parc_2.0.h5"
 SEGMENTATION_LABELS = "synthseg_segmentation_labels_2.0.npy"
 PARCELLATION_LABELS = "synthseg_parcellation_labels.npy"
+SPLIT = {"unet2", "unet_parc"}  # their end is a file of its own
 N_GROUPS = 5  # classes of the first two networks
-PARCELLATION_BLUR = 0.5  # voxels, as in mri_synthseg
 
 # What `build_model` in mri_synthseg passes to `unet` with --robust and --parc.
 COMMON = {
@@ -75,9 +78,6 @@ def load_mri_synthseg(freesurfer: Path) -> ModuleType:
 
 def convert(freesurfer: Path, out: Path) -> int:
     """Write the networks and `labels.json`, and return the number of networks."""
-    import tensorflow as tf
-    import tf2onnx
-
     synthseg = load_mri_synthseg(freesurfer)
     models = freesurfer / "models"
     labels = {
@@ -105,16 +105,121 @@ def convert(freesurfer: Path, out: Path) -> int:
         network.load_weights(str(models / weights), by_name=True)
         after = [layer.get_weights() for layer in network.layers if layer.weights]
         check_all_loaded(name, before, after)
-        if name == "unet_parc":
-            blurred = synthseg.GaussianBlur(sigma=PARCELLATION_BLUR)(network.output)
-            network = tf.keras.Model(inputs=network.inputs, outputs=blurred)
-        signature = [tf.TensorSpec([1, *shape], tf.float32, name="input")]
-        file = str(out / f"{name}.onnx")
-        tf2onnx.convert.from_keras(network, signature, opset=OPSET, output_path=file)
-        print(f"{name}: {channels} channels in, {arguments['nb_labels']} out")
+        if name in SPLIT:
+            network, head = split_before_labels(name, network)
+            save(head, out / f"{name}_head.onnx")
+        save(network, out / f"{name}.onnx")
     (out / "labels.json").write_text(json.dumps(labels), encoding="utf-8")
     (out / "NOTICE.txt").write_text(NOTICE, encoding="utf-8")
-    return len(networks)
+    return len(list(out.glob("*.onnx")))
+
+
+def split_before_labels(name: str, network) -> tuple:
+    """The network up to its last features, and from there to its posteriors."""
+    from tensorflow import keras
+
+    likelihood = network.get_layer(f"{name}_likelihood")
+    features = keras.layers.Input([None, None, None, likelihood.input.shape[-1]])
+    posteriors = network.get_layer(f"{name}_prediction")(likelihood(features))
+    return keras.Model(network.inputs, likelihood.input), keras.Model(features, posteriors)
+
+
+def save(network, file: Path) -> None:
+    import tensorflow as tf
+    import tf2onnx
+
+    shape = [1, *network.inputs[0].shape[1:]]
+    signature = [tf.TensorSpec(shape, tf.float32, name="input")]
+    model, _ = tf2onnx.convert.from_keras(network, signature, opset=OPSET)
+    use_less_memory(model.graph)
+    file.write_bytes(model.SerializeToString())
+    print(f"{file.name}: {shape[-1]} channels in, {network.outputs[0].shape[-1]} out")
+
+
+def use_less_memory(graph) -> None:
+    """Rewrite the two places where whole copies of the largest arrays are held side by side."""
+    replace_upsampling(graph)
+    split_convolutions_of_joined_arrays(graph)
+    remove_unused(graph)
+
+
+def replace_upsampling(graph) -> None:
+    """Keras doubles each axis by a chain of copies; one Resize does the same."""
+    from onnx import helper, numpy_helper
+
+    chain = {"Reshape", "Tile", "Unsqueeze", "Transpose"}
+    scales = numpy_helper.from_array(np.array([1, 1, 2, 2, 2], np.float32), "doubled")
+    graph.initializer.append(scales)
+    maker = {output: node for node in graph.node for output in node.output}
+    for index, last in enumerate(list(graph.node)):
+        before = maker.get(last.input[0]) if last.op_type == "Transpose" else None
+        is_doubled = before is not None and before.op_type == "Reshape" and "_up_" in before.name
+        if not is_doubled or not is_last(graph, index, chain):
+            continue
+        source = last.input[0]
+        while maker[source].op_type in chain:
+            source = maker[source].input[0]
+        resize = helper.make_node(
+            "Resize",
+            [source, "", scales.name],
+            [last.output[0]],
+            mode="nearest",
+            coordinate_transformation_mode="asymmetric",
+            nearest_mode="floor",
+        )
+        graph.node[index].CopyFrom(resize)
+
+
+def is_last(graph, index: int, chain: set[str]) -> bool:
+    output = graph.node[index].output[0]
+    return not any(output in node.input and node.op_type in chain for node in graph.node)
+
+
+def split_convolutions_of_joined_arrays(graph) -> None:
+    """conv(join(a, b)) is conv(a) + conv(b), each with its share of the weights."""
+    from onnx import helper, numpy_helper
+
+    maker = {output: node for node in graph.node for output in node.output}
+    weights = {array.name: array for array in graph.initializer}
+    nodes = []
+    for node in graph.node:
+        joined = maker.get(node.input[0]) if node.op_type == "Conv" else None
+        if joined is None or joined.op_type != "Concat":
+            nodes.append(node)
+            continue
+        kernel = numpy_helper.to_array(weights[node.input[1]])
+        n_first = kernel.shape[1] - channels_of(graph, maker, weights, joined.input[1])
+        attributes = {a.name: helper.get_attribute_value(a) for a in node.attribute}
+        parts = []
+        for part, share in enumerate((kernel[:, :n_first], kernel[:, n_first:])):
+            name = f"{node.input[1]}_{part}"
+            graph.initializer.append(numpy_helper.from_array(share.copy(), name))
+            bias = list(node.input[2:]) if part == 0 else []
+            parts.append(f"{node.output[0]}_{part}")
+            inputs = [joined.input[part], name, *bias]
+            nodes.append(helper.make_node("Conv", inputs, [parts[-1]], **attributes))
+        nodes.append(helper.make_node("Add", parts, [node.output[0]]))
+    del graph.node[:]
+    graph.node.extend(nodes)
+
+
+def channels_of(graph, maker: dict, weights: dict, array: str) -> int:
+    """How many channels an array has: as many as the convolution it comes from makes."""
+    while maker[array].op_type != "Conv":
+        array = maker[array].input[0]
+    return weights[maker[array].input[1]].dims[0]
+
+
+def remove_unused(graph) -> None:
+    kept, wanted = [], {output.name for output in graph.output}
+    for node in reversed(graph.node):
+        if wanted.intersection(node.output):
+            kept.append(node)
+            wanted.update(node.input)
+    initializers = [array for array in graph.initializer if array.name in wanted]
+    del graph.node[:], graph.initializer[:]
+    graph.node.extend(reversed(kept))
+    graph.initializer.extend(initializers)
 
 
 def check_all_loaded(name: str, before: list, after: list) -> None:

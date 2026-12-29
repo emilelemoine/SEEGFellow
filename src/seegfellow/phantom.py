@@ -190,10 +190,44 @@ BENT = PhantomElectrode(
     target=(-24.0, 18.0, 0.0), direction=(0.8, -0.6, 0.0), n_contacts=18, bend_mm=2.0
 )
 
+
+def _crossing_pair() -> tuple[PhantomElectrode, PhantomElectrode]:
+    """Two shafts at 60 degrees whose axes meet midway between contacts 5 and 6 of each."""
+    to_meeting_point = 4.5 * STRAIGHT.spacing_mm
+    directions = [(np.cos(a), np.sin(a), 0.0) for a in np.radians((30, -30))]
+    first, second = (
+        PhantomElectrode(
+            target=(-to_meeting_point * d[0], -to_meeting_point * d[1], 0.0),
+            direction=d,
+            n_contacts=10,
+        )
+        for d in directions
+    )
+    return first, second
+
+
 SCENARIOS: dict[str, Scenario] = {
     "straight": Scenario((STRAIGHT,)),
     "bent": Scenario((BENT,)),
     "not_clipped": Scenario((STRAIGHT,), {"clip_hu": None}),
     "spacing_5mm": Scenario((replace(STRAIGHT, n_contacts=8, spacing_mm=5.0),)),
     "high_valleys": Scenario((STRAIGHT,), {"metal_hu": 60000.0, "blur_sigma_mm": 0.8}),
+    "missing_5": Scenario((replace(STRAIGHT, missing=(5,)),)),
+    "merged_3_4": Scenario((replace(STRAIGHT, merged=(3,)),)),
+    "extra_gap_after_6": Scenario((replace(STRAIGHT, extra_gap=((6, 5.5),)),)),
+    "typed_count_10": Scenario((replace(STRAIGHT, n_contacts=8),), hints=((10, None),)),
+    "crossing": Scenario(_crossing_pair()),
+    "parallel": Scenario(
+        (
+            PhantomElectrode((-15.0, 0.0, 0.0), (1.0, 0.0, 0.0), n_contacts=10),
+            PhantomElectrode((-15.0, 2.0, 0.0), (1.0, 0.0, 0.0), n_contacts=10),
+        ),
+        seed_offset_mm=0.5,
+    ),
+    "two_spacings": Scenario(
+        (
+            PhantomElectrode((-15.0, -8.0, 0.0), (1.0, 0.1, 0.0), n_contacts=10),
+            PhantomElectrode((-15.0, 8.0, 0.0), (1.0, -0.1, 0.2), n_contacts=7, spacing_mm=5.0),
+        )
+    ),
 }

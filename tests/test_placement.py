@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 
 from seegfellow.contacts import place_electrodes
-from seegfellow.model import Electrode, PlacementParams
+from seegfellow.model import (
+    FLAG_COUNT,
+    FLAG_GAP,
+    FLAG_MERGED,
+    FLAG_UNEVEN,
+    Electrode,
+    PlacementParams,
+)
 from seegfellow.phantom import SCENARIOS, Phantom, make_phantom
 from seegfellow.shafts import Seed
 from seegfellow.spots import find_spots
@@ -41,6 +48,17 @@ def numbers(electrode: Electrode) -> list[int]:
     return [contact.number for contact in electrode.contacts]
 
 
+def sources(electrode: Electrode) -> dict[int, str]:
+    return {contact.number: contact.source for contact in electrode.contacts}
+
+
+def has_true_numbers(electrode: Electrode, truth: np.ndarray) -> bool:
+    if numbers(electrode) != list(range(1, len(truth) + 1)):
+        return False
+    distances = np.linalg.norm(positions(electrode)[:, None] - truth[None], axis=2)
+    return distances.argmin(axis=1).tolist() == list(range(len(truth)))
+
+
 def test_phantom_truth_lies_on_metal():
     clipped, unclipped = build("straight"), build("not_clipped")
 
@@ -56,3 +74,65 @@ def test_contacts_within_half_mm_of_truth(name):
     assert numbers(electrode) == list(range(1, len(truth) + 1))
     distances = np.linalg.norm(positions(electrode) - truth, axis=1)
     assert distances.max() <= 0.5, f"contact {distances.argmax() + 1} is off the metal"
+
+
+def test_missing_contact_keeps_later_numbers():
+    (electrode,), (truth,) = place("missing_5")
+
+    sixth = next(c for c in electrode.contacts if c.number == 6)
+    assert np.linalg.norm(sixth.position - truth[5]) <= 0.5
+    assert sources(electrode)[5] == "estimated"
+    assert FLAG_GAP in electrode.flags
+
+
+def test_merged_contacts_are_estimated_and_flagged():
+    (electrode,), (truth,) = place("merged_3_4")
+
+    assert has_true_numbers(electrode, truth)
+    estimated = [n for n, source in sources(electrode).items() if source == "estimated"]
+    assert estimated == [3, 4]
+    assert FLAG_MERGED in electrode.flags
+
+
+def test_gap_that_is_not_whole_is_flagged_not_filled():
+    (electrode,), _ = place("extra_gap_after_6")
+
+    assert "estimated" not in sources(electrode).values()
+    assert FLAG_UNEVEN in electrode.flags
+
+
+def test_typed_count_is_reported_not_forced():
+    (electrode,), (truth,) = place("typed_count_10")
+
+    assert len(electrode.contacts) == len(truth)
+    assert FLAG_COUNT in electrode.flags
+
+
+def test_hints_do_not_move_measured_contacts():
+    (free,), _ = place("straight")
+    (hinted,), _ = place("straight", hints=[(None, 5.0)])
+
+    np.testing.assert_array_equal(positions(hinted), positions(free))
+
+
+@pytest.mark.parametrize("name", ["crossing", "parallel"])
+def test_two_electrodes_share_no_contact(name):
+    electrodes, truths = place(name)
+
+    first, second = (positions(electrode) for electrode in electrodes)
+    assert np.linalg.norm(first[:, None] - second[None], axis=2).min() > 1.0
+    for electrode, truth in zip(electrodes, truths, strict=True):
+        assert has_true_numbers(electrode, truth) or electrode.flags
+
+
+def test_spacing_is_estimated_per_electrode():
+    electrodes, _ = place("two_spacings")
+
+    true_spacings = [e.spacing_mm for e in SCENARIOS["two_spacings"].electrodes]
+    np.testing.assert_allclose([e.spacing_mm for e in electrodes], true_spacings, atol=0.1)
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_no_wrong_number_without_a_flag(name):
+    for electrode, truth in zip(*place(name), strict=True):
+        assert has_true_numbers(electrode, truth) or electrode.flags, "silent wrong numbering"

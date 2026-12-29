@@ -4,12 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Literal
 
 import numpy as np
 from scipy.signal import find_peaks
 
-from seegfellow.model import Contact, Electrode, PlacementParams, Point
+from seegfellow.model import (
+    FLAG_COUNT,
+    FLAG_FEW,
+    FLAG_GAP,
+    FLAG_MERGED,
+    FLAG_NEAR,
+    FLAG_UNEVEN,
+    Contact,
+    Electrode,
+    PlacementParams,
+    Point,
+)
 from seegfellow.path import Path3D
 from seegfellow.shafts import Seed, resolve_shafts
 from seegfellow.spots import Spot
@@ -22,6 +34,9 @@ BOLT_RADIUS_STEP_MM = 0.25
 BOLT_DIRECTIONS = 12  # even, so that every direction has an opposite one
 PATH_MARGIN_MM = 5.0  # path kept before contact 1, and past the last contact without a bolt
 PATH_STEP_MM = 1.0
+MIN_CONTACTS = 4  # fewer than this is flagged
+MIN_GAPS_FOR_SPACING = 2
+SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
 MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples an unclipped contact by about 5 %
 
 
@@ -79,9 +94,76 @@ def number_contacts(
     count_hint: int | None,
     params: PlacementParams,
 ) -> Numbering:
-    """Number lobes 1, 2, 3 from the deep end."""
-    s = np.array([lobe.s_mm for lobe in lobes])
-    return Numbering(s, np.arange(1, len(s) + 1), np.zeros(len(s), dtype=bool), None, [])
+    """Number lobes from the deep end, estimating contacts the CT does not show separately.
+
+    The hints change numbers and flags, never a measured position.
+    """
+    spacing = spacing_hint_mm if spacing_hint_mm is not None else _estimate_spacing(lobes)
+    s, estimated = _split_merged(lobes, spacing)
+    flags = {FLAG_MERGED} if any(lobe.kind == "merged" for lobe in lobes) else set()
+
+    placed = [(s[0], 1, estimated[0])] if s else []
+    for current, is_estimated in zip(s[1:], estimated[1:], strict=True):
+        previous, number, _ = placed[-1]
+        steps, is_whole = _whole_steps(current - previous, spacing, params)
+        if not is_whole:
+            flags.add(FLAG_UNEVEN)
+        if steps > 1:
+            flags.add(FLAG_GAP)
+        for k in range(1, steps):
+            between = previous + k * (current - previous) / steps
+            placed.append((between, number + k, True))
+        placed.append((current, number + steps, is_estimated))
+
+    highest = placed[-1][1] if placed else 0
+    if count_hint is not None and count_hint != highest:
+        flags.add(FLAG_COUNT)
+    if len(placed) < MIN_CONTACTS:
+        flags.add(FLAG_FEW)
+    return Numbering(
+        s_mm=np.array([p[0] for p in placed], dtype=np.float64),
+        numbers=np.array([p[1] for p in placed], dtype=int),
+        estimated=np.array([p[2] for p in placed], dtype=bool),
+        spacing_mm=spacing,
+        flags=sorted(flags),
+    )
+
+
+def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:
+    gaps = [
+        after.s_mm - before.s_mm
+        for before, after in pairwise(lobes)
+        if before.kind == after.kind == "contact"
+    ]
+    if len(gaps) < MIN_GAPS_FOR_SPACING:
+        return None
+    return float(np.median([gap for gap in gaps if gap <= SINGLE_GAP_RATIO * min(gaps)]))
+
+
+def _split_merged(lobes: Sequence[Lobe], spacing: float | None) -> tuple[list[float], list[bool]]:
+    """Centres of all contacts, with each merged lobe replaced by the contacts it holds."""
+    single = [lobe.length_mm for lobe in lobes if lobe.kind == "contact"]
+    centres: list[float] = []
+    estimated: list[bool] = []
+    for lobe in lobes:
+        count = 1
+        if lobe.kind == "merged" and spacing is not None:
+            contact_length = float(np.median(single)) if single else spacing / 2
+            count = max(round((lobe.length_mm - contact_length) / spacing) + 1, 1)
+        for k in range(count):
+            centres.append(lobe.s_mm + (k - (count - 1) / 2) * (spacing or 0.0))
+            estimated.append(lobe.kind == "merged")
+    return centres, estimated
+
+
+def _whole_steps(gap: float, spacing: float | None, params: PlacementParams) -> tuple[int, bool]:
+    """How many contact numbers a gap spans, and whether it is a whole number of spacings."""
+    if spacing is None:
+        return 1, True
+    steps = round(gap / spacing)
+    if steps >= 1 and abs(gap / spacing - steps) <= params.whole_gap_tolerance:
+        return steps, True
+    return 1, False
 
 
 def place_electrodes(
@@ -102,7 +184,15 @@ def place_electrodes(
         others = [other.path for j, other in enumerate(shafts) if j != i] + list(fixed)
         count_hint, spacing_hint = hints[i] if hints else (None, None)
         lobes, bolt_start = measure_lobes(ct, shaft.path, others, params)
+        flags = set()
+        if lobes and lobes[-1].length_mm >= params.long_lobe_mm:
+            lobes = lobes[:-1]  # a lead or wire, not contacts
+            flags.add(FLAG_MERGED)
         numbering = number_contacts(lobes, spacing_hint, count_hint, params)
+        contacts = _contacts(shaft.path, lobes, numbering)
+        flags.update(numbering.flags)
+        if _is_near_other(contacts, others, params):
+            flags.add(FLAG_NEAR)
         electrodes.append(
             Electrode(
                 id="",
@@ -111,11 +201,11 @@ def place_electrodes(
                 target=_as_point(shaft.seed.target),
                 entry=_as_point(shaft.seed.entry),
                 path=_electrode_path(shaft.path, shaft.seed, numbering, bolt_start),
-                contacts=_contacts(shaft.path, lobes, numbering),
+                contacts=contacts,
                 spacing_mm=numbering.spacing_mm,
                 count_hint=count_hint,
                 spacing_hint_mm=spacing_hint,
-                flags=numbering.flags,
+                flags=sorted(flags),
             )
         )
     return electrodes
@@ -131,6 +221,15 @@ def _contacts(path: Path3D, lobes: Sequence[Lobe], numbering: Numbering) -> list
         source = "estimated" if estimated else "measured"
         contacts.append(Contact(int(number), _as_point(position), source))
     return contacts
+
+
+def _is_near_other(
+    contacts: Sequence[Contact], others: Sequence[Path3D], params: PlacementParams
+) -> bool:
+    if not contacts:
+        return False
+    positions = np.array([contact.position for contact in contacts])
+    return any(other.distance(positions).min() <= params.near_other_mm for other in others)
 
 
 def _electrode_path(

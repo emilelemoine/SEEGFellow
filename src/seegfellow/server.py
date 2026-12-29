@@ -13,7 +13,7 @@ import threading
 import traceback
 import uuid
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -21,18 +21,34 @@ import numpy as np
 
 from seegfellow import __version__
 from seegfellow.case import CaseError, CaseStore, NotFound, Scan, moved, require_free
-from seegfellow.contacts import propose_electrodes
+from seegfellow.contacts import place_electrodes, propose_electrodes
+from seegfellow.edits import (
+    EditError,
+    add_contact,
+    delete_contact,
+    merge_refit,
+    move_contact,
+    shift_numbers,
+    slide,
+    with_count_flag,
+)
 from seegfellow.jobs import JobError, JobRunner
-from seegfellow.model import Electrode
+from seegfellow.model import Electrode, PlacementParams
 from seegfellow.path import Path3D
 from seegfellow.scans import InvalidScan, check_ct, import_scan
-from seegfellow.spots import Spot
-from seegfellow.volume import load_volume
+from seegfellow.shafts import Seed
+from seegfellow.spots import Spot, find_spots
+from seegfellow.straighten import straighten
+from seegfellow.volume import Volume, load_volume
 
 PROTOCOL_VERSION = 1
 STDOUT_FD = 1
 STDERR_FD = 2
 SAME_PLACE_MM = 1.5  # a proposal this near to an existing electrode repeats it
+USER_FIELDS = {"name", "count_hint", "spacing_hint_mm", "reviewed"}
+BLOCKS_FOLDER = "derived/blocks"
+BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
+BLOCK_FRAME_MM = 1.0
 
 
 def claim_protocol_stream() -> TextIO:
@@ -46,6 +62,7 @@ def claim_protocol_stream() -> TextIO:
 @dataclass
 class _OpenCase:
     store: CaseStore
+    ct: Volume | None = None  # in T1 space, once it has been read
     spots: list[Spot] | None = None  # metal in the CT, in T1 space, once it has been looked for
 
 
@@ -66,6 +83,18 @@ class Server:
             "case.close": self._case_close,
             "job.cancel": self._job_cancel,
             "electrodes.propose": self._electrodes_propose,
+            "electrode.add": self._electrode_add,
+            "electrode.update": self._electrode_update,
+            "electrode.refit": self._electrode_refit,
+            "electrode.delete": self._electrode_delete,
+            "electrode.slide": self._electrode_slide,
+            "electrode.shift_numbers": self._electrode_shift_numbers,
+            "electrode.block": self._electrode_block,
+            "contact.move": self._contact_move,
+            "contact.add": self._contact_add,
+            "contact.delete": self._contact_delete,
+            "undo": self._undo,
+            "redo": self._redo,
         }
 
     def handle(self, request: dict) -> dict:
@@ -79,6 +108,8 @@ class Server:
         except CaseError as error:
             code = "not_found" if isinstance(error, NotFound) else "bad_request"
             return {"id": request_id, "error": JobError(code, str(error)).to_json()}
+        except EditError as error:
+            return {"id": request_id, "error": JobError("bad_request", str(error)).to_json()}
         except Exception as error:
             traceback.print_exc()
             message = f"Unexpected problem in the engine: {error}"
@@ -188,6 +219,142 @@ class Server:
         self._refresh_regions()
         case.store.save()
         return self._electrodes_json()
+
+    def _electrode_add(self, target: list[float], entry: list[float]) -> dict:
+        if target == entry:
+            raise JobError("bad_request", "The two ends of an electrode must be apart.")
+        data = self._case().store.data
+        seed = Seed(np.array(target), np.array(entry), "clicks")
+        electrode = self._measure(seed, data.electrodes, (None, None))
+        electrode.id = f"e{data.next_electrode}"
+        data.next_electrode += 1
+        return self._save_electrode(electrode)
+
+    def _electrode_update(self, id: str, **changes: Any) -> dict:
+        if unknown := changes.keys() - USER_FIELDS:
+            raise JobError("bad_request", f"An electrode has no field {sorted(unknown)} to set.")
+        for hint in ("count_hint", "spacing_hint_mm"):
+            if changes.get(hint) is not None and changes[hint] <= 0:
+                raise JobError(
+                    "bad_request", "The number of contacts and the spacing must be above 0."
+                )
+        old = self._case().store.electrode(id)
+        new = with_count_flag(replace(old, **changes))
+        if new.spacing_hint_mm != old.spacing_hint_mm:
+            new = self._refitted(new, keep_manual=True)
+        return self._save_electrode(new)
+
+    def _electrode_refit(self, id: str, keep_manual: bool) -> dict:
+        old = self._case().store.electrode(id)
+        return self._save_electrode(self._refitted(old, keep_manual))
+
+    def _electrode_delete(self, id: str) -> dict:
+        store = self._case().store
+        gone = store.electrode(id)
+        store.checkpoint()
+        store.data.electrodes.remove(gone)
+        store.save()
+        return {}
+
+    def _electrode_slide(self, id: str, delta_mm: float) -> dict:
+        return self._save_electrode(slide(self._case().store.electrode(id), delta_mm))
+
+    def _electrode_shift_numbers(self, id: str, delta: int) -> dict:
+        return self._save_electrode(shift_numbers(self._case().store.electrode(id), delta))
+
+    def _contact_move(self, id: str, number: int, position: list[float]) -> dict:
+        return self._save_electrode(
+            move_contact(self._case().store.electrode(id), number, position)
+        )
+
+    def _contact_add(self, id: str, position: list[float]) -> dict:
+        return self._save_electrode(add_contact(self._case().store.electrode(id), position))
+
+    def _contact_delete(self, id: str, number: int) -> dict:
+        return self._save_electrode(delete_contact(self._case().store.electrode(id), number))
+
+    def _undo(self) -> dict:
+        self._case().store.undo()
+        return self._save_restored()
+
+    def _redo(self) -> dict:
+        self._case().store.redo()
+        return self._save_restored()
+
+    def _electrode_block(self, id: str) -> dict:
+        """Straighten the CT along the electrode into a new file, and delete its older ones."""
+        store = self._case().store
+        path = Path3D(np.array(store.electrode(id).path))
+        start, end = -BLOCK_MARGIN_MM, path.length_mm + BLOCK_MARGIN_MM
+        block = straighten(self._ct(), path, start, end)
+
+        folder = store.folder / BLOCKS_FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        older = list(folder.glob(f"{id}-*.i16"))
+        serial = max((int(file.stem.split("-")[1]) for file in older), default=0) + 1
+        ct_file = f"{BLOCKS_FOLDER}/{id}-{serial}-ct.i16"
+        block.data.astype("<i2").tofile(store.folder / ct_file)
+        for file in older:
+            file.unlink()
+
+        frame_s = start + BLOCK_FRAME_MM * np.arange(np.ceil((end - start) / BLOCK_FRAME_MM) + 1)
+        points, (u, v) = path.point(frame_s), path.frame(frame_s)
+        return {
+            "ct": ct_file,
+            "t1": None,  # there is none until the CT is aligned to the T1
+            "shape": list(block.data.shape),
+            "mm_per_px": block.mm_per_px,
+            "s0_mm": block.s0_mm,
+            "half_width_mm": block.half_width_mm,
+            "frames": [
+                {"s_mm": float(s), "p": points[i].tolist(), "u": u[i].tolist(), "v": v[i].tolist()}
+                for i, s in enumerate(frame_s)
+            ],
+        }
+
+    def _measure(
+        self, seed: Seed, others: Sequence[Electrode], hints: tuple[int | None, float | None]
+    ) -> Electrode:
+        """Place one electrode in the CT, leaving the metal of the others alone."""
+        case, ct = self._case(), self._ct()
+        if case.spots is None:
+            case.spots = find_spots(ct, PlacementParams())
+        fixed = [Path3D(np.array(other.path)) for other in others]
+        return place_electrodes(ct, case.spots, [seed], fixed=fixed, hints=[hints])[0]
+
+    def _refitted(self, old: Electrode, keep_manual: bool) -> Electrode:
+        others = [e for e in self._case().store.data.electrodes if e.id != old.id]
+        seed = Seed(np.array(old.target), np.array(old.entry), old.origin)
+        fresh = self._measure(seed, others, (old.count_hint, old.spacing_hint_mm))
+        fresh = shift_numbers(fresh, old.number_offset)
+        return with_count_flag(merge_refit(old, fresh, keep_manual))
+
+    def _save_electrode(self, electrode: Electrode) -> dict:
+        """Put a changed or new electrode in the case."""
+        store = self._case().store
+        store.checkpoint()
+        electrode = replace(electrode, touched=True)
+        ids = [e.id for e in store.data.electrodes]
+        if electrode.id in ids:
+            store.data.electrodes[ids.index(electrode.id)] = electrode
+        else:
+            store.data.electrodes.append(electrode)
+        self._refresh_regions()
+        store.save()
+        return electrode.to_json()
+
+    def _save_restored(self) -> dict:
+        self._refresh_regions()
+        self._case().store.save()
+        return self._electrodes_json()
+
+    def _ct(self) -> Volume:
+        case = self._case()
+        if case.ct is None:
+            scan = case.store.scan("ct")
+            volume = load_volume(case.store.folder / scan.file, np.float32)
+            case.ct = volume.with_world(np.array(scan.to_t1))
+        return case.ct
 
     def _refresh_regions(self) -> None:
         """Name the region of every contact. There is no segmentation to read them from yet."""

@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from seegfellow.jobs import JobRunner
+from seegfellow.path import Path3D
 from seegfellow.phantom import make_phantom_case
 from seegfellow.server import Server, claim_protocol_stream
 
@@ -187,10 +188,7 @@ def test_job_arguments_are_built_when_it_starts():
 def test_propose_keeps_touched_electrodes(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     first = propose(server, wire)
-    store = server._case().store
-    store.electrode(first[1]["id"]).name = "LA"
-    store.electrode(first[1]["id"]).touched = True
-    named = {**first[1], "name": "LA", "touched": True}
+    named = call(server, "electrode.update", id=first[1]["id"], name="LA")
 
     second = propose(server, wire)
 
@@ -198,3 +196,69 @@ def test_propose_keeps_touched_electrodes(case_folder, server, wire):
     assert [e for e in second if e["id"] == named["id"]] == [named]
     others = np.vstack([positions(e) for e in second if e["id"] != named["id"]])
     assert np.linalg.norm(others[:, None] - positions(named), axis=2).min() > 1.5
+
+
+EDITS = [
+    ("electrode.update", {"name": "LA"}),
+    ("electrode.update", {"count_hint": 9}),
+    ("electrode.update", {"spacing_hint_mm": 5.0}),
+    ("electrode.slide", {"delta_mm": 1.0}),
+    ("electrode.shift_numbers", {"delta": 1}),
+    ("contact.move", {"number": 2, "position": [0.0, 1.0, 2.0]}),
+    ("contact.add", {"position": [0.0, 1.0, 2.0]}),
+    ("contact.delete", {"number": 2}),
+    ("electrode.refit", {"keep_manual": False}),
+    ("electrode.delete", {}),
+]
+
+
+def test_undo_restores_electrodes_exactly(case_folder, server, wire):
+    def saved() -> list[dict]:
+        return json.loads((case_folder / "case.json").read_text(encoding="utf-8"))["electrodes"]
+
+    call(server, "case.open", folder=str(case_folder))
+    electrode = propose(server, wire)[0]["id"]
+    edits = [(method, {"id": electrode, **params}) for method, params in EDITS]
+    edits.append(("electrode.add", {"target": [0.0, 0.0, -5.0], "entry": [0.0, 0.0, 15.0]}))
+
+    for method, params in edits:
+        before = saved()
+        call(server, method, **params)
+        after = saved()
+
+        assert after != before, method
+        assert call(server, "undo")["electrodes"] == saved() == before, method
+        assert call(server, "redo")["electrodes"] == saved() == after, method
+        call(server, "undo")
+
+
+def test_block_frames_map_back_to_positions(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    found = propose(server, wire)[0]
+    aside = np.add(found["contacts"][2]["position"], (0.0, 1.5, 3.0)).tolist()
+    electrode = call(server, "contact.move", id=found["id"], number=3, position=aside)
+
+    call(server, "electrode.block", id=found["id"])
+    block = call(server, "electrode.block", id=found["id"])
+
+    contacts, path = positions(electrode), Path3D(np.array(electrode["path"]))
+    s, _ = path.project(contacts)
+    u, v = (np.sum((contacts - path.point(s)) * axis, axis=1) for axis in path.frame(s))
+    frame_s = [frame["s_mm"] for frame in block["frames"]]
+    assert frame_s[0] == block["s0_mm"]
+    assert frame_s[-1] >= block["s0_mm"] + (block["shape"][0] - 1) * block["mm_per_px"]
+    p_s, u_s, v_s = (
+        np.column_stack([np.interp(s, frame_s, axis) for axis in zip(*values, strict=True)])
+        for values in ([frame[key] for frame in block["frames"]] for key in ("p", "u", "v"))
+    )
+    np.testing.assert_allclose(p_s + u[:, None] * u_s + v[:, None] * v_s, contacts, atol=0.05)
+
+    assert [file.name for file in (case_folder / "derived/blocks").iterdir()] == [
+        block["ct"].rpartition("/")[2]
+    ]
+    values = np.fromfile(case_folder / block["ct"], "<i2").reshape(block["shape"])
+    in_mm = np.column_stack(
+        [s - block["s0_mm"], u + block["half_width_mm"], v + block["half_width_mm"]]
+    )
+    at_contacts = values[tuple(np.rint(in_mm / block["mm_per_px"]).astype(int).T)]
+    assert (at_contacts > 2000).tolist() == [True, True, False, True, True, True]

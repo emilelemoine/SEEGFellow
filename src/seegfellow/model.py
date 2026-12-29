@@ -13,6 +13,8 @@ FLAG_FEW = "few_contacts"  # fewer than 4 contacts, or none
 FLAG_NEAR = "near_other"  # another electrode passes within 2 mm of a contact
 
 Point = tuple[float, float, float]
+Side = Literal["left", "right"]
+SIDES: tuple[Side, ...] = ("left", "right")  # in the order of the list
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,8 @@ class Contact:
     number: int  # 1 = deepest
     position: Point  # mm
     source: Literal["measured", "estimated", "manual"]
-    region: str = ""  # "" until a segmentation exists
+    region: str = ""  # found by the app; "" until a segmentation exists
+    location: str = ""  # typed by the user
 
 
 @dataclass
@@ -64,6 +67,7 @@ class Electrode:
     flags: list[str] = field(default_factory=list)
     reviewed: bool = False
     number_offset: int = 0  # added to every number
+    side: Side | None = None  # of the head; None until it is put in the list
     touched: bool = False  # true once any electrode or contact method changed it
 
     def to_json(self) -> dict:

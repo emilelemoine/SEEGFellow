@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 import type {
+  AddedElectrode,
   Anatomy,
   Block,
   Case,
@@ -17,9 +18,11 @@ import type {
   Placement,
   Point,
   Scan,
+  Side,
   WideBlock,
 } from '../shared/protocol'
 import { shifted, turned } from './align'
+import { placeText } from './electrodes'
 import { fileName } from './files'
 import type { Plane } from './planes'
 import { distance } from './vector'
@@ -65,6 +68,8 @@ export interface State {
   contactNumber: number | null
   /** The electrode whose name is being typed. */
   renaming: string | null
+  /** Whether the location of the selected contact is being typed. */
+  locating: boolean
   hidden: ReadonlySet<string>
   mode: Mode
   /** Where leaving review mode goes back to. */
@@ -107,6 +112,7 @@ const FRESH_VIEW = {
   electrodeId: null,
   contactNumber: null,
   renaming: null,
+  locating: false,
   hidden: new Set<string>(),
   mode: 'browse',
   viewBeforeReview: 'axial',
@@ -478,10 +484,10 @@ async function addEnd(point: Point): Promise<void> {
     return
   }
   stopAdding()
-  const added = await ask<Electrode>('electrode.add', { target, entry: point })
-  if (!added || !state.case) return
-  setElectrodes([...state.case.electrodes, added])
-  selectElectrode(added.id)
+  const result = await ask<AddedElectrode>('electrode.add', { target, entry: point })
+  if (!result) return
+  setElectrodes(result.electrodes)
+  selectElectrode(result.added)
 }
 
 /** The nearest contact in reach of the point, on an electrode that is not hidden. */
@@ -501,9 +507,10 @@ function selectNearest(point: Point): void {
   if (nearest) selectContactOf(nearest.id, nearest.contact)
 }
 
-export function regionAtCrosshair(current: State): string {
+export function placeAtCrosshair(current: State): string {
   const { crosshair } = current
-  return (crosshair && contactNear(current, crosshair)?.contact.region) ?? ''
+  const nearest = crosshair && contactNear(current, crosshair)
+  return nearest ? placeText(nearest.contact) : ''
 }
 
 export function selectContactOf(id: string, contact: Contact): void {
@@ -556,6 +563,22 @@ export type ElectrodeChange = Partial<
 
 export function updateElectrode(id: string, change: ElectrodeChange): Promise<void> {
   return editElectrode('electrode.update', { id, ...change })
+}
+
+/** Puts it at place `index` among the others of a side. */
+export async function moveElectrode(id: string, side: Side, index: number): Promise<void> {
+  const peers = (state.case?.electrodes ?? []).filter((electrode) => electrode.side === side)
+  if (peers[index]?.id === id) return
+  const moved = await ask<ElectrodeList>('electrode.move', { id, side, index })
+  if (moved) setElectrodes(moved.electrodes)
+}
+
+export function startLocating(): void {
+  if (state.contactNumber !== null) setState({ locating: true })
+}
+
+export function setLocation(id: string, number: number, location: string): Promise<void> {
+  return editElectrode('contact.set_location', { id, number, location })
 }
 
 export function refitElectrode(id: string, keepManual: boolean): Promise<void> {

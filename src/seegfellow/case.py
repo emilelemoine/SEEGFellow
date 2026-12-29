@@ -14,7 +14,8 @@ import numpy as np
 
 from seegfellow.model import Electrode, Point
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+NO_SIDES_SCHEMA = 2  # electrodes had no side, and their order meant nothing
 T1_SPACE_SCHEMA = 1  # the T1 was the fixed scan, and electrodes were in its space
 CASE_FILE = "case.json"
 UNDO_DEPTH = 50
@@ -100,12 +101,12 @@ class CaseStore:
         except (OSError, ValueError) as error:
             raise CaseError("The case file could not be read.") from error
         schema = data.get("schema") if isinstance(data, dict) else None
-        if schema not in (T1_SPACE_SCHEMA, SCHEMA_VERSION):
+        if schema not in (T1_SPACE_SCHEMA, NO_SIDES_SCHEMA, SCHEMA_VERSION):
             raise CaseError("This case was made with another version of the app.")
         try:
             if schema == T1_SPACE_SCHEMA:
                 data = _in_ct_space(data)
-            return cls(folder, CaseData.from_json(data))
+            return cls(folder, CaseData.from_json({**data, "schema": SCHEMA_VERSION}))
         except (KeyError, TypeError) as error:
             raise CaseError("The case file is damaged.") from error
 
@@ -174,7 +175,7 @@ def _in_ct_space(data: dict) -> dict:
         _moved(Electrode.from_json(electrode), t1_to_ct).to_json()
         for electrode in data["electrodes"]
     ]
-    return {**data, "schema": SCHEMA_VERSION, "scans": scans, "electrodes": electrodes}
+    return {**data, "scans": scans, "electrodes": electrodes}
 
 
 def _moved(electrode: Electrode, matrix: np.ndarray) -> Electrode:

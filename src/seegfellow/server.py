@@ -29,12 +29,14 @@ from seegfellow.edits import (
     delete_contact,
     merge_refit,
     move_contact,
+    set_location,
     shift_numbers,
     slide,
     with_count_flag,
 )
 from seegfellow.jobs import JobError, JobRunner
-from seegfellow.model import Electrode, PlacementParams
+from seegfellow.model import SIDES, Electrode, PlacementParams, Side
+from seegfellow.order import head_middle, put, with_electrode
 from seegfellow.path import Path3D
 from seegfellow.registration import register_rigid
 from seegfellow.scans import InvalidScan, check_ct, import_scan
@@ -109,12 +111,14 @@ class Server:
             "electrode.add": self._electrode_add,
             "electrode.update": self._electrode_update,
             "electrode.refit": self._electrode_refit,
+            "electrode.move": self._electrode_move,
             "electrode.delete": self._electrode_delete,
             "electrode.slide": self._electrode_slide,
             "electrode.shift_numbers": self._electrode_shift_numbers,
             "electrode.block": self._electrode_block,
             "head.surface": self._head_surface,
             "contact.move": self._contact_move,
+            "contact.set_location": self._contact_set_location,
             "contact.add": self._contact_add,
             "contact.delete": self._contact_delete,
             "segmentation.import": self._segmentation_import,
@@ -207,6 +211,7 @@ class Server:
         self.jobs.cancel_all()
         store = CaseStore.open(Path(folder))
         self._open_case = _OpenCase(store)
+        self._give_sides()
         surfaces = store.data.surfaces or {}
         if not all((store.folder / file).exists() for file in surfaces.values()):
             self._submit_surfaces()
@@ -350,10 +355,11 @@ class Server:
         kept = [e for e in data.electrodes if e.origin != "auto" or e.touched]
         new = [e for e in proposals if not any(_is_same_place(e, other) for other in kept)]
         case.store.checkpoint()
+        data.electrodes = kept
         for electrode in new:
             electrode.id = f"e{data.next_electrode}"
             data.next_electrode += 1
-        data.electrodes = kept + new
+            data.electrodes = with_electrode(data.electrodes, electrode, result["head_middle"])
         data.proposed = True
         case.spots = spots
         self._refresh_regions()
@@ -363,12 +369,18 @@ class Server:
     def _electrode_add(self, target: list[float], entry: list[float]) -> dict:
         if target == entry:
             raise JobError("bad_request", "The two ends of an electrode must be apart.")
-        data = self._case().store.data
+        store = self._case().store
+        data = store.data
         seed = Seed(np.array(target), np.array(entry), "clicks")
         electrode = self._measure(seed, data.electrodes, (None, None))
         electrode.id = f"e{data.next_electrode}"
+        electrode.touched = True
+        store.checkpoint()
         data.next_electrode += 1
-        return self._save_electrode(electrode)
+        data.electrodes = with_electrode(data.electrodes, electrode, head_middle(self._ct()))
+        self._refresh_regions()
+        store.save()
+        return {"added": electrode.id, **self._electrodes_json()}
 
     def _electrode_update(self, id: str, **changes: Any) -> dict:
         if unknown := changes.keys() - USER_FIELDS:
@@ -390,6 +402,17 @@ class Server:
         old = self._case().store.electrode(id)
         return self._save_electrode(self._refitted(old, keep_manual))
 
+    def _electrode_move(self, id: str, side: Side, index: int) -> dict:
+        """Put an electrode at place `index` among the others of a side of the list."""
+        if side not in SIDES:
+            raise JobError("bad_request", f"There is no side {side!r}.")
+        store = self._case().store
+        electrode = replace(store.electrode(id), touched=True)
+        store.checkpoint()
+        store.data.electrodes = put(store.data.electrodes, electrode, side, index)
+        store.save()
+        return self._electrodes_json()
+
     def _electrode_delete(self, id: str) -> dict:
         store = self._case().store
         gone = store.electrode(id)
@@ -407,6 +430,11 @@ class Server:
     def _contact_move(self, id: str, number: int, position: list[float]) -> dict:
         return self._save_electrode(
             move_contact(self._case().store.electrode(id), number, position)
+        )
+
+    def _contact_set_location(self, id: str, number: int, location: str) -> dict:
+        return self._save_electrode(
+            set_location(self._case().store.electrode(id), number, location)
         )
 
     def _contact_add(self, id: str, position: list[float]) -> dict:
@@ -549,18 +577,27 @@ class Server:
         return with_count_flag(merge_refit(old, fresh, keep_manual))
 
     def _save_electrode(self, electrode: Electrode) -> dict:
-        """Put a changed or new electrode in the case."""
+        """Put a changed electrode in the case."""
         store = self._case().store
         store.checkpoint()
         electrode = replace(electrode, touched=True)
         ids = [e.id for e in store.data.electrodes]
-        if electrode.id in ids:
-            store.data.electrodes[ids.index(electrode.id)] = electrode
-        else:
-            store.data.electrodes.append(electrode)
+        store.data.electrodes[ids.index(electrode.id)] = electrode
         self._refresh_regions()
         store.save()
         return electrode.to_json()
+
+    def _give_sides(self) -> None:
+        """Order the electrodes of a case made before they had sides. Takes reading the CT."""
+        store = self._case().store
+        old = store.data.electrodes
+        if all(electrode.side for electrode in old):
+            return
+        middle = head_middle(self._ct())
+        store.data.electrodes = []
+        for electrode in old:
+            store.data.electrodes = with_electrode(store.data.electrodes, electrode, middle)
+        store.save()
 
     def _save_restored(self) -> dict:
         self._refresh_regions()
@@ -713,10 +750,12 @@ def make_surfaces(segmentation: Path, folder: Path, progress: Callable[[float, s
 def find_electrodes(ct_file: Path, progress: Callable[[float, str], None]) -> dict:
     """Job: every electrode and metal spot in the CT."""
     progress(0.0, "Reading the CT")
-    electrodes, spots = propose_electrodes(load_volume(ct_file, np.float32), progress=progress)
+    ct = load_volume(ct_file, np.float32)
+    electrodes, spots = propose_electrodes(ct, progress=progress)
     return {
         "electrodes": [electrode.to_json() for electrode in electrodes],
         "spots": [{"position": s.position.tolist(), "peak_hu": float(s.peak_hu)} for s in spots],
+        "head_middle": head_middle(ct),
     }
 
 

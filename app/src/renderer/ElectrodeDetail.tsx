@@ -1,13 +1,13 @@
-import { type KeyboardEvent, useEffect, useRef } from 'react'
-import type { Electrode } from '../shared/protocol'
-import { countText, highestNumber, SOURCE_MARK } from './electrodes'
+import { type FocusEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import type { Contact, Electrode } from '../shared/protocol'
+import { SOURCE_MARK } from './electrodes'
 import {
-  type ElectrodeChange,
-  refitElectrode,
   selectContact,
   selectedElectrode,
+  setLocation,
+  setState,
+  stepContact,
   t1IsUnaligned,
-  updateElectrode,
   useStore,
 } from './store'
 
@@ -15,75 +15,13 @@ export function ElectrodeDetail() {
   const electrode = useStore(selectedElectrode)
   const lacksAlignment = useStore((s) => Boolean(s.case?.segmentation) && t1IsUnaligned(s))
   if (!electrode) return null
-  const { id, name, spacing_mm, count_hint, spacing_hint_mm, flags } = electrode
-  const change = (values: ElectrodeChange) => void updateElectrode(id, values)
-
+  const { name } = electrode
   return (
     <section className="detail">
       <h2 className={name ? undefined : 'quiet'}>{name || 'unnamed'}</h2>
-      <p>{countText(electrode)}</p>
-      <p>{spacing_mm === null ? 'spacing unknown' : `spacing ${spacing_mm.toFixed(1)} mm`}</p>
-      <NumberField
-        key={`count ${id} ${count_hint}`}
-        label="Contacts"
-        step={1}
-        value={count_hint}
-        onChange={(count_hint) => change({ count_hint })}
-      />
-      <NumberField
-        key={`spacing ${id} ${spacing_hint_mm}`}
-        label="Spacing (mm)"
-        step={0.1}
-        value={spacing_hint_mm}
-        onChange={(spacing_hint_mm) => change({ spacing_hint_mm })}
-      />
-      {flags.includes('count_mismatch') && (
-        <p className="warning">
-          You typed {count_hint}, the CT shows {highestNumber(electrode)}.
-        </p>
-      )}
-      <button className="button" onClick={() => void refitElectrode(id, true)}>
-        Refit
-      </button>
-      <p className="quiet refit-note">
-        Measures again. Contacts you moved or added are kept; contacts you deleted come back; the
-        reviewed mark is cleared.
-      </p>
       <ContactTable electrode={electrode} />
       {lacksAlignment && <p className="quiet">Align the T1 to see regions.</p>}
     </section>
-  )
-}
-
-interface NumberFieldProps {
-  label: string
-  step: number
-  value: number | null
-  onChange(value: number | null): void
-}
-
-function NumberField({ label, step, value, onChange }: NumberFieldProps) {
-  const finish = (input: HTMLInputElement) => {
-    const typed = input.value === '' ? null : input.valueAsNumber
-    if (typed !== value) onChange(typed)
-  }
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') event.currentTarget.value = String(value ?? '')
-    if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
-  }
-  return (
-    <label className="number-field">
-      <span>{label}</span>
-      <input
-        className="text-field"
-        type="number"
-        min={step}
-        step={step}
-        defaultValue={value ?? ''}
-        onKeyDown={onKeyDown}
-        onBlur={(event) => finish(event.target)}
-      />
-    </label>
   )
 }
 
@@ -97,22 +35,85 @@ function ContactTable({ electrode }: { electrode: Electrode }) {
     <table className="contacts">
       <tbody>
         {electrode.contacts.map((contact) => {
-          const { number, region, source } = contact
+          const { number, source } = contact
           const isSelected = number === selected
           return (
             <tr
-              key={number}
+              key={`${electrode.id} ${number}`}
               ref={isSelected ? row : undefined}
               className={isSelected ? 'selected' : undefined}
               onClick={() => selectContact(contact)}
             >
               <td>{number}</td>
-              <td className={region ? undefined : 'quiet'}>{region || '–'}</td>
+              <td>
+                <LocationField
+                  electrodeId={electrode.id}
+                  contact={contact}
+                  isSelected={isSelected}
+                  isLast={contact === electrode.contacts.at(-1)}
+                />
+              </td>
               <td title={source}>{SOURCE_MARK[source]}</td>
             </tr>
           )
         })}
       </tbody>
     </table>
+  )
+}
+
+interface LocationFieldProps {
+  electrodeId: string
+  contact: Contact
+  isSelected: boolean
+  isLast: boolean
+}
+
+/** Enter keeps the text and goes to the next contact, leaving the field keeps it, Esc does not. */
+function LocationField({ electrodeId, contact, isSelected, isLast }: LocationFieldProps) {
+  const { number, location, region } = contact
+  const isLocating = useStore((s) => s.locating)
+  const [draft, setDraft] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const isReverted = useRef(false)
+  useEffect(() => {
+    if (isSelected && isLocating) field.current?.focus()
+  }, [isSelected, isLocating])
+
+  const start = (event: FocusEvent<HTMLInputElement>) => {
+    isReverted.current = false
+    setDraft(location)
+    setState({ locating: true })
+    if (!isSelected) selectContact(contact)
+    event.target.select()
+  }
+  const finish = (event: FocusEvent<HTMLInputElement>) => {
+    const typed = event.target.value.trim()
+    setDraft(null)
+    setState({ locating: false })
+    if (!isReverted.current && typed !== location) void setLocation(electrodeId, number, typed)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const { key, currentTarget } = event
+    if (key === 'Escape') isReverted.current = true
+    if (key === 'Escape' || (key === 'Enter' && isLast)) currentTarget.blur()
+    else if (key === 'Enter' || key === 'ArrowDown') stepContact(1)
+    else if (key === 'ArrowUp') stepContact(-1)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <input
+      ref={field}
+      className="location-field"
+      aria-label={`Location of contact ${number}`}
+      title={location || region || undefined}
+      placeholder={region || (isSelected ? 'Type a location' : '–')}
+      value={draft ?? location}
+      onChange={(event) => setDraft(event.target.value)}
+      onFocus={start}
+      onBlur={finish}
+      onKeyDown={onKeyDown}
+    />
   )
 }

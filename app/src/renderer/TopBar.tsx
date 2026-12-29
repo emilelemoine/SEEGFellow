@@ -1,6 +1,7 @@
 import { AddScan } from './AddScan'
 import { CaseMenu } from './CaseMenu'
 import { GearMenu } from './GearMenu'
+import { keepFocus } from './Menu'
 import { OverlayControl } from './OverlayControl'
 import { RegionsMenu } from './RegionsMenu'
 import { ScanChip } from './ScanChip'
@@ -36,7 +37,7 @@ export function TopBar() {
         <AddScan />
         <OverlayControl />
       </div>
-      <div className="top-group">
+      <div className="top-group" onMouseDown={keepFocus}>
         {VIEWS.map((item) => (
           <button
             key={item.key}

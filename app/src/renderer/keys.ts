@@ -20,6 +20,7 @@ import {
   showView,
   showWholeHead,
   startAdding,
+  startLocating,
   stepContact,
   stepElectrode,
   stopAdding,
@@ -233,6 +234,12 @@ export const KEYS: Key[] = [
     run: () => setState({ renaming: getState().electrodeId }),
   },
   {
+    show: 'T',
+    does: 'Type where the selected contact is; Enter goes on to the next contact',
+    match: letter('t'),
+    run: startLocating,
+  },
+  {
     show: 'Delete, Backspace',
     does: 'Delete the selected electrode; in review, the selected contact',
     match: symbol('Delete', 'Backspace'),
@@ -351,6 +358,8 @@ export const MOUSE = [
   { show: 'Click', does: 'Move the crosshair, and select a contact within 2 mm' },
   { show: 'Right-drag', does: 'Change window and level' },
   { show: 'Shift+drag, middle-drag', does: 'Move the image' },
+  { show: 'Drag an electrode in the list', does: 'Change its order, or its side' },
+  { show: 'Right-click it in the list', does: 'Its contact count and spacing, and Refit' },
   { show: 'Wheel, along view', does: 'Zoom along the electrode' },
   { show: 'Drag the head', does: 'Turn it; the wheel zooms' },
   { show: 'Click in the head', does: 'Select the electrode and contact there' },
@@ -363,8 +372,13 @@ function isTyping(event: KeyboardEvent): boolean {
   return event.target instanceof HTMLInputElement
 }
 
+/** The browser closes an open menu itself, unless the key is handled here. */
+function isClosingMenu(event: KeyboardEvent): boolean {
+  return event.key === 'Escape' && document.querySelector(':popover-open') !== null
+}
+
 export function handleKey(event: KeyboardEvent): void {
-  if (isTyping(event)) return
+  if (isTyping(event) || isClosingMenu(event)) return
   const { case: opened, sheet, mode } = getState()
   const matching = KEYS.filter((key) => key.match(event) && (!key.only || key.only === mode))
   const key = matching.find((candidate) => candidate.only) ?? matching[0]

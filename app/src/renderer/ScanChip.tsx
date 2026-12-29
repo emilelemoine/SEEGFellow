@@ -1,5 +1,6 @@
 import { type CSSProperties, type MouseEvent, useRef } from 'react'
 import type { Scan } from '../shared/protocol'
+import { keepFocus, showContextMenu } from './Menu'
 import { removeScan, showScan, startAligning, toggleOverlay, useStore } from './store'
 
 export function ScanChip({ scan }: { scan: Scan }) {
@@ -9,13 +10,7 @@ export function ScanChip({ scan }: { scan: Scan }) {
   const menuId = `scan-menu-${scan.id}`
   const anchor = `--scan-${scan.id}`
 
-  const openMenu = (event: MouseEvent) => {
-    event.preventDefault()
-    const open = () => menu.current?.showPopover()
-    // On a Mac the button is still down here, and letting it go would close the menu.
-    if (event.buttons === 0) open()
-    else window.addEventListener('pointerup', () => setTimeout(open), { once: true })
-  }
+  const openMenu = (event: MouseEvent) => showContextMenu(event, menu.current)
   return (
     <>
       <button
@@ -23,6 +18,7 @@ export function ScanChip({ scan }: { scan: Scan }) {
         style={{ anchorName: anchor } as CSSProperties}
         title={isOverlay ? `${scan.name}, laid over the shown scan` : scan.name}
         aria-pressed={isShown}
+        onMouseDown={keepFocus}
         onClick={(event) => (event.shiftKey ? toggleOverlay(scan.id) : showScan(scan.id))}
         onContextMenu={scan.kind === 'ct' ? undefined : openMenu}
       >

@@ -18,8 +18,13 @@ export interface Contact {
   number: number
   position: Point
   source: 'measured' | 'estimated' | 'manual'
+  /** Found by the app; empty without brain regions. */
   region: string
+  /** Typed by the user. */
+  location: string
 }
+
+export type Side = 'left' | 'right'
 
 export type Flag =
   | 'gap'
@@ -33,6 +38,7 @@ export interface Electrode {
   id: string
   name: string
   origin: 'auto' | 'clicks'
+  side: Side
   target: Point
   entry: Point
   path: Point[]
@@ -118,8 +124,13 @@ export interface JobStarted {
   job: string
 }
 
+/** The left ones first, each side in the user's order. */
 export interface ElectrodeList {
   electrodes: Electrode[]
+}
+
+export interface AddedElectrode extends ElectrodeList {
+  added: string
 }
 
 /** What the jobs that find, import or draw brain regions give. */

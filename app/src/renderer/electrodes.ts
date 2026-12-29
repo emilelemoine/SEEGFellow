@@ -42,6 +42,16 @@ export function countText({ contacts }: Electrode): string {
   return kinds.length > 0 ? `${total} (${kinds.join(', ')})` : total
 }
 
+/** Where the contact is, in the user's words if there are any. */
+export function placeText({ location, region }: Contact): string {
+  return location || region
+}
+
+/** The place in front of row `at` of a side, counted without the electrode that moves. */
+export function placeAmongOthers(peers: Electrode[], id: string, at: number): number {
+  return peers.slice(0, at).filter((electrode) => electrode.id !== id).length
+}
+
 /** What is written beside a contact in the slices and in 3D. */
 export function labelText(electrode: Electrode, contact: Contact, labels: Labels): string {
   if (labels === 'contacts') return `${electrode.name}${contact.number}`

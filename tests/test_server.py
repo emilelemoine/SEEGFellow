@@ -244,9 +244,11 @@ EDITS = [
     ("electrode.slide", {"delta_mm": 1.0}),
     ("electrode.shift_numbers", {"delta": 1}),
     ("contact.move", {"number": 2, "position": [0.0, 1.0, 2.0]}),
+    ("contact.set_location", {"number": 2, "location": "amygdala"}),
     ("contact.add", {"position": [0.0, 1.0, 2.0]}),
     ("contact.delete", {"number": 2}),
     ("electrode.refit", {"keep_manual": False}),
+    ("electrode.move", {"side": "right", "index": 0}),
     ("electrode.delete", {}),
 ]
 
@@ -285,11 +287,53 @@ def test_refit_request_keeps_shifted_numbers(case_folder, server, wire):
 
 def test_added_electrode_takes_no_metal_from_an_existing_one(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
-    beside = positions(propose(server, wire)[0]) + (0.0, 0.0, 2.0)
+    existing = next(e for e in propose(server, wire) if e["id"] == "e1")
+    beside = positions(existing) + (0.0, 0.0, 2.0)
 
     added = call(server, "electrode.add", target=beside[0].tolist(), entry=beside[-1].tolist())
 
-    assert added["contacts"] == []
+    new = next(e for e in added["electrodes"] if e["id"] == added["added"])
+    assert new["contacts"] == []
+
+
+def sides_and_depths(electrodes: list[dict]) -> list[tuple[str, float]]:
+    """The side and the A coordinate of the deep end of each electrode, in the list's order."""
+    return [(e["side"], e["target"][1]) for e in electrodes]
+
+
+def test_electrodes_go_left_then_right_and_front_to_back(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    found = propose(server, wire)
+
+    in_order = sorted(sides_and_depths(found), key=lambda each: (each[0], -each[1]))
+    assert sides_and_depths(found) == in_order
+    assert [e["side"] for e in found] == ["left", "left", "right", "right"]
+    assert all((e["entry"][0] < 0) == (e["side"] == "left") for e in found)
+
+    file = case_folder / "case.json"
+    call(server, "case.close")
+    old = json.loads(file.read_text())
+    old["schema"] = 2
+    old["electrodes"].reverse()
+    for electrode in old["electrodes"]:
+        del electrode["side"]
+    file.write_text(json.dumps(old))
+    assert call(server, "case.open", folder=str(case_folder))["electrodes"] == found
+
+
+def test_an_electrode_stays_where_it_was_dragged(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    a, b, c, d = (electrode["id"] for electrode in propose(server, wire))
+
+    call(server, "electrode.move", id=a, side="left", index=1)
+    moved = call(server, "electrode.move", id=c, side="left", index=0)["electrodes"]
+    assert [e["id"] for e in moved] == [c, b, a, d]
+    assert [e["side"] for e in moved] == ["left", "left", "left", "right"]
+
+    call(server, "electrode.update", id=c, name="LA")
+    call(server, "electrode.refit", id=c, keep_manual=True)
+    reopened = call(server, "case.open", folder=str(case_folder))["electrodes"]
+    assert [e["id"] for e in reopened] == [c, b, a, d]
 
 
 def test_block_frames_map_back_to_positions(case_folder, server, wire):
@@ -494,7 +538,7 @@ def test_imported_regions_name_contacts_once_the_t1_is_aligned(case_folder, serv
     aligned = call(server, "scan.set_matrix", scan_id="t1", to_ct=SHIFT.tolist())["electrodes"]
 
     assert regions(aligned) <= set(BRAIN_NAMES.values()) | {"background"}
-    contact = aligned[0]["contacts"][0]
+    contact = next(e for e in aligned if e["id"] == "e1")["contacts"][0]
     voxel = nib.affines.apply_affine(np.linalg.inv(SHIFT @ labels.affine), contact["position"])
     label = int(np.asarray(labels.dataobj)[tuple(np.rint(voxel).astype(int))])
     assert contact["region"] == BRAIN_NAMES[label]

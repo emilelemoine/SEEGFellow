@@ -13,10 +13,12 @@ from seegfellow.edits import (
     delete_contact,
     merge_refit,
     move_contact,
+    set_location,
     shift_numbers,
     slide,
 )
 from seegfellow.model import Contact, Electrode, PlacementParams
+from seegfellow.order import side_of
 from seegfellow.phantom import SCENARIOS, make_phantom, make_phantom_case
 from seegfellow.shafts import Seed
 from seegfellow.spots import find_spots
@@ -109,6 +111,28 @@ def test_refit_keeps_a_contact_added_where_nothing_was_measured(measure):
 
     assert refitted.contacts[0] == Contact(1, beyond_tip, "manual")
     assert [c.number for c in refitted.contacts] == list(range(1, len(first.contacts) + 2))
+
+
+@pytest.mark.parametrize("keep_manual", [True, False])
+def test_refit_leaves_a_typed_location_at_its_place(measure, keep_manual):
+    first = measure()
+    typed = set_location(first, 3, " amygdala ")
+    missing_tip = delete_contact(typed, 1)
+
+    refitted = merge_refit(missing_tip, measure(), keep_manual)
+
+    assert [c.location for c in missing_tip.contacts[:3]] == ["", "amygdala", ""]
+    assert [c.location for c in refitted.contacts[:4]] == ["", "", "amygdala", ""]
+
+
+@pytest.mark.parametrize(
+    ("entry", "target", "side"),
+    [(5.0, -35.0, "left"), (-60.0, 4.0, "left"), (-5.0, 35.0, "right"), (60.0, -4.0, "right")],
+)
+def test_an_electrode_across_the_middle_is_on_the_side_it_reaches_furthest(entry, target, side):
+    crossing = replace(electrode([1]), entry=(entry, 0.0, 0.0), target=(target, 0.0, 0.0))
+
+    assert side_of(crossing, middle=0.0) == side
 
 
 def test_shifted_numbers_survive_refit(measure):

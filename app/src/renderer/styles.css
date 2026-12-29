@@ -494,7 +494,7 @@ button:disabled {
 /* Side panel */
 
 .side {
-  flex: 0 0 232px;
+  flex: 0 0 264px;
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -506,6 +506,24 @@ button:disabled {
   min-height: 0;
   max-height: 50%;
   overflow-y: auto;
+}
+
+.electrode-list h2 {
+  padding: 8px 12px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--quiet);
+}
+
+.row.dragged {
+  opacity: 0.4;
+}
+
+/* Takes no room, so the rows stay still under the pointer. */
+.drop-line {
+  position: relative;
+  height: 0;
+  outline: 1px solid var(--selection);
 }
 
 .row {
@@ -632,6 +650,26 @@ button:disabled {
   margin-right: 12px;
 }
 
+.menu-electrode {
+  position-area: right span-bottom;
+  position-try-fallbacks: flip-block;
+  margin: 0 4px;
+}
+
+.measurement {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 240px;
+  padding: 8px;
+}
+
+.measurement h2 {
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .number-field {
   align-self: stretch;
   display: flex;
@@ -644,8 +682,10 @@ button:disabled {
   width: 72px;
 }
 
-.detail .button {
+.menu .measurement .button {
+  width: auto;
   margin-top: 8px;
+  padding: 0 12px;
 }
 
 .refit-note {
@@ -673,7 +713,33 @@ button:disabled {
 
 .contacts td {
   height: 22px;
-  padding: 0 12px 0 0;
+  padding: 0 4px 0 0;
+}
+
+.location-field {
+  width: 100%;
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+  color: inherit;
+  text-overflow: ellipsis;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+
+.location-field::placeholder {
+  color: var(--quiet);
+}
+
+.location-field:hover {
+  border-color: var(--quiet);
+}
+
+.location-field:focus {
+  background: var(--image);
+  border-color: var(--selection);
+  outline: none;
 }
 
 .contacts td:first-child {

@@ -25,6 +25,14 @@ def move_contact(e: Electrode, number: int, position: Sequence[float]) -> Electr
     return replace(e, contacts=contacts)
 
 
+def set_location(e: Electrode, number: int, location: str) -> Electrode:
+    """Say in the user's words where one contact is."""
+    index = _index_of(e, number)
+    contacts = list(e.contacts)
+    contacts[index] = replace(contacts[index], location=location.strip())
+    return replace(e, contacts=contacts)
+
+
 def add_contact(e: Electrode, position: Sequence[float]) -> Electrode:
     """Insert a contact in order along the path, in a free number if there is one."""
     path = _path(e)
@@ -78,21 +86,23 @@ def merge_refit(old: Electrode, new: Electrode, keep_manual: bool) -> Electrode:
     """`new`, a fresh measurement numbered with `old.number_offset`, as the next state of `old`.
 
     With `keep_manual`, contacts placed by hand stay where they are and take the new numbers.
+    A typed location goes to the contact now nearest to where it was typed.
     """
     merged = replace(
         new,
         id=old.id,
         name=old.name,
+        side=old.side,
         count_hint=old.count_hint,
         spacing_hint_mm=old.spacing_hint_mm,
         number_offset=old.number_offset,
         touched=old.touched,
         reviewed=False,
     )
-    if not keep_manual:
-        return merged
-
     reach = (new.spacing_mm or DEFAULT_SPACING_MM) / 2
+    if not keep_manual:
+        return _with_locations(merged, old, reach)
+
     unmatched = []
     for manual in (contact for contact in old.contacts if contact.source == "manual"):
         free = [contact for contact in merged.contacts if contact.source != "manual"]
@@ -104,7 +114,7 @@ def merge_refit(old: Electrode, new: Electrode, keep_manual: bool) -> Electrode:
             unmatched.append(manual)
     for manual in unmatched:
         merged = add_contact(merged, manual.position)
-    return merged
+    return _with_locations(merged, old, reach)
 
 
 def with_count_flag(e: Electrode) -> Electrode:
@@ -114,6 +124,18 @@ def with_count_flag(e: Electrode) -> Electrode:
     if e.count_hint is not None and e.count_hint != highest:
         flags.add(FLAG_COUNT)
     return replace(e, flags=sorted(flags))
+
+
+def _with_locations(e: Electrode, old: Electrode, reach: float) -> Electrode:
+    """`e` with the typed locations of `old`, each on the nearest contact within `reach`."""
+    for contact in (contact for contact in old.contacts if contact.location):
+        distances = [
+            float(np.linalg.norm(np.subtract(c.position, contact.position))) for c in e.contacts
+        ]
+        if distances and min(distances) <= reach:
+            nearest = e.contacts[int(np.argmin(distances))]
+            e = set_location(e, nearest.number, contact.location)
+    return e
 
 
 def _index_of(e: Electrode, number: int) -> int:

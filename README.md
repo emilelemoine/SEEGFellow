@@ -6,11 +6,14 @@ post-implant CT.
 - It finds the electrodes in the CT, measures each contact on its metal, and only then
   numbers them, from the deepest outward. A contact it had to estimate is marked, and an
   electrode with something odd about it carries a warning.
+- The list has the left electrodes, then the right ones, each from front to back. Drag one to
+  change its place.
 - Review mode shows the CT straightened along one electrode at a time, to check and correct
   its contacts by hand or by keyboard.
 - The T1, and any further scan such as a FLAIR, is aligned to the CT automatically or by hand.
-- Contacts are named by brain region, from SynthSeg run in the app or from a
-  NIfTI file with FreeSurfer's label numbers, and are shown inside the brain in 3D.
+- You type where each contact is, while you look at the three slices and the 3D view together.
+  Until you do, it shows the brain region found by SynthSeg in the app, or read from a NIfTI
+  file with FreeSurfer's label numbers.
 - A case is a folder. Every change is saved at once. Nothing leaves the computer.
 
 It is a research tool, not a medical device. Check every electrode before you rely on it.

@@ -38,8 +38,6 @@ ROUNDING_MM = 1e-6
 MIN_CONTACTS = 4  # fewer than this is flagged
 MIN_GAPS_FOR_SPACING = 2
 SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
-SAME_CONTACT_MM = 1.5
-DUPLICATE_SHARE = 0.5  # of an electrode's contacts that already belong to longer ones
 MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples an unclipped contact by about 5 %
 
 
@@ -146,31 +144,8 @@ def propose_electrodes(
     seeds = propose_seeds(spots, depth, params)
     report(0.5, "Measuring contacts")
     electrodes = place_electrodes(ct, spots, seeds, params)
-    once = _without_duplicates(electrodes)
-    if len(once) < len(electrodes):
-        electrodes = place_electrodes(ct, spots, [seeds[i] for i in once], params)
     report(1.0, "Electrodes found")
     return [electrode for electrode in electrodes if electrode.contacts], spots
-
-
-def _without_duplicates(electrodes: Sequence[Electrode]) -> list[int]:
-    """Indices of the electrodes left when each lies on its own metal, the longest kept first.
-
-    A bent electrode gives several straight rows of spots, and so several seeds.
-    """
-    kept: list[int] = []
-    taken = np.empty((0, 3))
-    for i in sorted(range(len(electrodes)), key=lambda i: -len(electrodes[i].contacts)):
-        positions = np.array([c.position for c in electrodes[i].contacts]).reshape(-1, 3)
-        if len(positions) == 0:
-            continue
-        if len(taken):
-            distances = np.linalg.norm(positions[:, None] - taken[None], axis=2).min(axis=1)
-            if np.mean(distances <= SAME_CONTACT_MM) >= DUPLICATE_SHARE:
-                continue
-        kept.append(i)
-        taken = np.concatenate((taken, positions))
-    return sorted(kept)
 
 
 def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:
@@ -310,13 +285,14 @@ def _sample_across(
 ) -> np.ndarray:
     """HU at `offsets` in the plane across the path, (len(s), len(offsets)).
 
-    A point nearer to one of `others` than to this path reads as air.
+    A point nearer to one of `others` than to this path reads as air. Neither path counts
+    beyond its own ends, so metal past this tip can belong to an electrode in line with it.
     """
     u, v = path.frame(s)
     points = path.point(s)[:, None] + offsets[:, :1] * u[:, None] + offsets[:, 1:] * v[:, None]
     flat = points.reshape(-1, 3)
     hu = ct.sample(flat, fill=AIR_HU)
-    own_distance = np.tile(np.linalg.norm(offsets, axis=1), len(s))
+    own_distance = path.distance(flat) if others else None
     for other in others:
         hu[other.distance(flat) < own_distance] = AIR_HU
     return hu.reshape(len(s), len(offsets))
@@ -335,8 +311,9 @@ def _lobe_spans(
     for (first, last), before, after in zip(groups, *bounds, strict=True):
         valley = max(profile[before : first + 1].min(), profile[last : after + 1].min())
         level = (profile[first : last + 1].max() + valley) / 2
-        start = _crossing(s, profile, first, -1, level)
-        spans.append((start, _crossing(s, profile, last, 1, level)))
+        above = first + np.flatnonzero(profile[first : last + 1] >= level)
+        start = _crossing(s, profile, above[0], -1, level)
+        spans.append((start, _crossing(s, profile, above[-1], 1, level)))
     return spans
 
 

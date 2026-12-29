@@ -35,7 +35,7 @@ from seegfellow.volume import Volume, load_volume
 
 FLAG_WORDS = {
     FLAG_GAP: "contact estimated in a gap",
-    FLAG_MERGED: "contacts estimated inside merged metal",
+    FLAG_MERGED: "merged metal",
     FLAG_UNEVEN: "uneven spacing",
     FLAG_COUNT: "typed count differs from the CT",
     FLAG_FEW: "fewer than 4 contacts",

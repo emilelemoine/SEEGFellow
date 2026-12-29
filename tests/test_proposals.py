@@ -42,6 +42,17 @@ def test_each_phantom_electrode_is_proposed_once():
     assert distances[linear_sum_assignment(distances)].max() <= 1.0
 
 
+def test_facing_electrodes_in_line_are_both_proposed():
+    facing = [
+        PhantomElectrode((side * 3.5, 0.0, 0.0), (side, 0.0, 0.0), n_contacts=6, bolt_mm=8.0)
+        for side in (1.0, -1.0)
+    ]
+
+    electrodes, _ = propose_electrodes(make_phantom(facing, head=True).ct, PARAMS)
+
+    assert [len(electrode.contacts) for electrode in electrodes] == [6, 6]
+
+
 def test_bent_electrode_is_proposed_once():
     bent = PhantomElectrode((-10.0, 0.0, 0.0), (1.0, 0.1, 0.1), n_contacts=10, bend_mm=3.0)
     phantom = make_phantom([bent], head=True)

@@ -214,6 +214,7 @@ SCENARIOS: dict[str, Scenario] = {
     "high_valleys": Scenario((STRAIGHT,), {"metal_hu": 60000.0, "blur_sigma_mm": 0.8}),
     "missing_5": Scenario((replace(STRAIGHT, missing=(5,)),)),
     "merged_3_4": Scenario((replace(STRAIGHT, merged=(3,)),)),
+    "merged_in_pairs": Scenario((replace(STRAIGHT, n_contacts=8, merged=(1, 3, 5, 7)),)),
     "extra_gap_after_6": Scenario((replace(STRAIGHT, extra_gap=((6, 5.5),)),)),
     "typed_count_10": Scenario((replace(STRAIGHT, n_contacts=8),), hints=((10, None),)),
     "crossing": Scenario(_crossing_pair()),
@@ -223,6 +224,12 @@ SCENARIOS: dict[str, Scenario] = {
             PhantomElectrode((-15.0, 2.0, 0.0), (1.0, 0.0, 0.0), n_contacts=10),
         ),
         seed_offset_mm=0.5,
+    ),
+    "facing": Scenario(
+        (
+            PhantomElectrode((3.5, 0.0, 0.0), (1.0, 0.0, 0.0), n_contacts=8),
+            PhantomElectrode((-3.5, 0.0, 0.0), (-1.0, 0.0, 0.0), n_contacts=8),
+        )
     ),
     "two_spacings": Scenario(
         (

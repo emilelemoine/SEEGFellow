@@ -11,7 +11,7 @@ from scipy.spatial import KDTree
 
 from seegfellow.model import PlacementParams
 from seegfellow.path import Path3D, fit_path
-from seegfellow.spots import Spot
+from seegfellow.spots import DEPTH_GRID_MM, Spot
 from seegfellow.volume import Volume
 
 MAX_ROUNDS = 10
@@ -70,7 +70,7 @@ def resolve_shafts(
 
 
 def propose_seeds(spots: list[Spot], depth: Volume, params: PlacementParams) -> list[Seed]:
-    """One seed per straight row of spots that reaches deep into the head."""
+    """One seed per row of spots that reaches deep into the head."""
     positions = _positions(spots)
     depths = depth.sample(positions, fill=0.0)
     taken = np.zeros(len(spots), dtype=bool)
@@ -81,9 +81,12 @@ def propose_seeds(spots: list[Spot], depth: Volume, params: PlacementParams) -> 
         taken[chain] = True
         ends = positions[[chain[0], chain[-1]]]
         end_depths = depths[[chain[0], chain[-1]]]
-        if end_depths.max() >= params.min_tip_depth_mm:
-            deep = int(np.argmax(end_depths))
-            seeds.append(Seed(target=ends[deep], entry=ends[1 - deep], origin="auto"))
+        if end_depths.max() < params.min_tip_depth_mm:
+            continue
+        deep = int(np.argmax(end_depths))
+        seed = Seed(target=ends[deep], entry=ends[1 - deep], origin="auto")
+        seeds.append(seed)
+        taken[_spots_along_curve(spots, positions, depths, seed, chain, params)] = True
     return seeds
 
 
@@ -129,27 +132,42 @@ def _straight_chains(
     return [chain for _, _, chain in ranked]
 
 
+def _spots_along_curve(
+    spots: list[Spot],
+    positions: np.ndarray,
+    depths: np.ndarray,
+    seed: Seed,
+    chain: np.ndarray,
+    params: PlacementParams,
+) -> np.ndarray:
+    """All spots of a seed's electrode. A straight row covers only part of a bent one."""
+    (shaft,) = resolve_shafts(spots, [seed], params)
+    along, _ = shaft.path.project(positions)
+    row = np.array(shaft.spot_indices, dtype=int)
+    return _one_side_of_midline(row, chain[len(chain) // 2], along, depths)
+
+
 def _one_side_of_midline(
     row: np.ndarray, member: int, along: np.ndarray, depths: np.ndarray
 ) -> np.ndarray:
     """The part of a row that holds `member`, when two electrodes face each other in it.
 
-    Such a row has its deepest spot beside its widest gap and gets shallower both ways.
+    Such a row has a wide gap beside its deepest spot and gets shallower both ways from it.
     """
     if len(row) < MIN_SPOTS_TO_FIT:
         return row
     gaps = np.diff(along[row])
-    widest = int(np.argmax(gaps))
-    before, after = depths[row[: widest + 1]], depths[row[widest + 1 :]]
+    row_depths = depths[row]
+    beside_deepest = np.maximum(row_depths[:-1], row_depths[1:]) >= row_depths.max() - DEPTH_GRID_MM
+    gap = int(np.argmax(np.where(beside_deepest, gaps, 0)))
     is_facing = (
-        gaps[widest] > FACING_GAP_RATIO * np.median(gaps)
-        and max(before[-1], after[0]) == depths[row].max()
-        and before[0] < before[-1]
-        and after[-1] < after[0]
+        gaps[gap] > FACING_GAP_RATIO * np.median(gaps)
+        and row_depths[0] < row_depths[gap] - DEPTH_GRID_MM
+        and row_depths[-1] < row_depths[gap + 1] - DEPTH_GRID_MM
     )
     if not is_facing:
         return row
-    first, second = row[: widest + 1], row[widest + 1 :]
+    first, second = row[: gap + 1], row[gap + 1 :]
     return first if member in first else second
 
 

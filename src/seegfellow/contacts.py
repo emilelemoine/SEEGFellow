@@ -38,6 +38,8 @@ ROUNDING_MM = 1e-6
 MIN_CONTACTS = 4  # fewer than this is flagged
 MIN_GAPS_FOR_SPACING = 2
 SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
+SAME_CONTACT_MM = 1.5
+DUPLICATE_SHARE = 0.5  # of an electrode's contacts that already belong to longer ones
 MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples an unclipped contact by about 5 %
 
 
@@ -144,8 +146,31 @@ def propose_electrodes(
     seeds = propose_seeds(spots, depth, params)
     report(0.5, "Measuring contacts")
     electrodes = place_electrodes(ct, spots, seeds, params)
+    once = _without_duplicates(electrodes)
+    if len(once) < len(electrodes):
+        electrodes = place_electrodes(ct, spots, [seeds[i] for i in once], params)
     report(1.0, "Electrodes found")
     return [electrode for electrode in electrodes if electrode.contacts], spots
+
+
+def _without_duplicates(electrodes: Sequence[Electrode]) -> list[int]:
+    """Indices of the electrodes left when each lies on its own metal, the longest kept first.
+
+    A bent electrode gives several straight rows of spots, and so several seeds.
+    """
+    kept: list[int] = []
+    taken = np.empty((0, 3))
+    for i in sorted(range(len(electrodes)), key=lambda i: -len(electrodes[i].contacts)):
+        positions = np.array([c.position for c in electrodes[i].contacts]).reshape(-1, 3)
+        if len(positions) == 0:
+            continue
+        if len(taken):
+            distances = np.linalg.norm(positions[:, None] - taken[None], axis=2).min(axis=1)
+            if np.mean(distances <= SAME_CONTACT_MM) >= DUPLICATE_SHARE:
+                continue
+        kept.append(i)
+        taken = np.concatenate((taken, positions))
+    return sorted(kept)
 
 
 def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:

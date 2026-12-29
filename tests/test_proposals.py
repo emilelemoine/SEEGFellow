@@ -34,11 +34,21 @@ def test_each_phantom_electrode_is_proposed_once():
 
     electrodes, _ = propose_electrodes(phantom.ct, PARAMS)
 
-    assert len(electrodes) == len(phantom.truth)
+    assert [len(e.contacts) for e in electrodes] == [len(truth) for truth in phantom.truth]
+    assert not any(electrode.flags for electrode in electrodes)
     found = np.array([electrode.contacts[0].position for electrode in electrodes])
     true = np.array([truth[0] for truth in phantom.truth])
     distances = np.linalg.norm(found[:, None] - true[None], axis=2)
     assert distances[linear_sum_assignment(distances)].max() <= 1.0
+
+
+def test_bent_electrode_is_proposed_once():
+    bent = PhantomElectrode((-10.0, 0.0, 0.0), (1.0, 0.1, 0.1), n_contacts=10, bend_mm=3.0)
+    phantom = make_phantom([bent], head=True)
+
+    electrodes, _ = propose_electrodes(phantom.ct, PARAMS)
+
+    assert [len(electrode.contacts) for electrode in electrodes] == [bent.n_contacts]
 
 
 def test_straight_block_keeps_contacts_on_the_centre_line():

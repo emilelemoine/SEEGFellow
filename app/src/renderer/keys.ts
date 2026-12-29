@@ -2,11 +2,15 @@
 
 import {
   changeOverlayOpacity,
+  deleteElectrode,
   getState,
   pickAndOpenCase,
   setState,
   showScan,
+  stepContact,
+  stepElectrode,
   toggleOverlay,
+  undoOrRedo,
 } from './store'
 
 interface Key {
@@ -30,19 +34,34 @@ const symbol =
   (event: KeyboardEvent) =>
     isPlain(event) && names.includes(event.key)
 
-const command = (name: string) => (event: KeyboardEvent) =>
-  hasCommand(event) && !event.shiftKey && event.key.toLowerCase() === name
+const command =
+  (name: string, withShift = false) =>
+  (event: KeyboardEvent) =>
+    hasCommand(event) && event.shiftKey === withShift && event.key.toLowerCase() === name
 
 /** `code`, because Shift changes the `key` of a digit. */
 const digit = (event: KeyboardEvent) => /^Digit([1-9])$/.exec(event.code)?.[1]
 
 const OVERLAY_STEP = 0.1
 
+/** Enter still presses a focused button, apart from the electrode's own name. */
+function isEnterToRename(event: KeyboardEvent): boolean {
+  const { target } = event
+  const isOtherButton =
+    target instanceof HTMLButtonElement && !target.classList.contains('row-name')
+  return isPlain(event) && event.key === 'Enter' && !isOtherButton
+}
+
 function pickScan(event: KeyboardEvent): void {
   const scan = getState().case?.scans[Number(digit(event)) - 1]
   if (!scan) return
   if (event.shiftKey) toggleOverlay(scan.id)
   else showScan(scan.id)
+}
+
+function deleteSelected(): void {
+  const { electrodeId } = getState()
+  if (electrodeId) void deleteElectrode(electrodeId)
 }
 
 function leave(): void {
@@ -80,6 +99,54 @@ export const KEYS: Key[] = [
     does: 'Overlay stronger',
     match: symbol('.'),
     run: () => changeOverlayOpacity(OVERLAY_STEP),
+  },
+  {
+    show: 'Up',
+    does: 'Previous electrode',
+    match: symbol('ArrowUp'),
+    run: () => stepElectrode(-1),
+  },
+  {
+    show: 'Down',
+    does: 'Next electrode',
+    match: symbol('ArrowDown'),
+    run: () => stepElectrode(1),
+  },
+  {
+    show: 'Left',
+    does: 'Previous contact, deeper',
+    match: symbol('ArrowLeft'),
+    run: () => stepContact(-1),
+  },
+  {
+    show: 'Right',
+    does: 'Next contact, further out',
+    match: symbol('ArrowRight'),
+    run: () => stepContact(1),
+  },
+  {
+    show: 'Enter',
+    does: 'Name the selected electrode',
+    match: isEnterToRename,
+    run: () => setState({ renaming: getState().electrodeId }),
+  },
+  {
+    show: 'Delete, Backspace',
+    does: 'Delete the selected electrode',
+    match: symbol('Delete', 'Backspace'),
+    run: deleteSelected,
+  },
+  {
+    show: 'Ctrl/Cmd+Z',
+    does: 'Undo',
+    match: command('z'),
+    run: () => void undoOrRedo('undo'),
+  },
+  {
+    show: 'Shift+Ctrl/Cmd+Z',
+    does: 'Redo',
+    match: command('z', true),
+    run: () => void undoOrRedo('redo'),
   },
   {
     show: 'Ctrl/Cmd+N',

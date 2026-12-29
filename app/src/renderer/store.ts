@@ -3,6 +3,9 @@
 import { useSyncExternalStore } from 'react'
 import type {
   Case,
+  Contact,
+  Electrode,
+  ElectrodeList,
   EngineError,
   EngineEvent,
   JobEvent,
@@ -16,6 +19,7 @@ export type View = Plane
 
 export interface Job {
   id: string
+  name: string
   running: boolean
   fraction: number
   message: string
@@ -33,13 +37,20 @@ export interface NewCaseParams {
   ct: string
 }
 
-interface State {
+export interface State {
   case: Case | null
   view: View
   shownScan: string
   overlayScan: string | null
   overlayOpacity: number
   crosshair: Point | null
+  /** What the view was last asked to centre on; a new array each time. */
+  centre: Point | null
+  electrodeId: string | null
+  contactNumber: number | null
+  /** The electrode whose name is being typed. */
+  renaming: string | null
+  hidden: ReadonlySet<string>
   jobs: Job[]
   error: ShownError | null
   sheet: Sheet | null
@@ -54,6 +65,11 @@ const FRESH_VIEW = {
   overlayScan: null,
   overlayOpacity: 0.5,
   crosshair: null,
+  centre: null,
+  electrodeId: null,
+  contactNumber: null,
+  renaming: null,
+  hidden: new Set<string>(),
 } satisfies Partial<State>
 
 let state: State = {
@@ -101,6 +117,7 @@ async function ask<T>(method: string, params?: unknown): Promise<T | null> {
 
 function showCase(opened: Case): void {
   setState({ ...FRESH_VIEW, case: opened, sheet: null, error: null, createError: null })
+  if (!opened.proposed) void findElectrodes()
 }
 
 export async function createCase(params: NewCaseParams): Promise<void> {
@@ -143,6 +160,102 @@ export function changeOverlayOpacity(step: number): void {
   setState({ overlayOpacity: Math.min(1, Math.max(0, state.overlayOpacity + step)) })
 }
 
+// Electrodes
+
+export function selectedElectrode({ case: opened, electrodeId }: State): Electrode | undefined {
+  return opened?.electrodes.find((electrode) => electrode.id === electrodeId)
+}
+
+export function selectedContact(from: State): Contact | undefined {
+  return selectedElectrode(from)?.contacts.find((c) => c.number === from.contactNumber)
+}
+
+/** Selects an electrode with its deepest contact, and centres on it. */
+export function selectElectrode(id: string): void {
+  const electrode = state.case?.electrodes.find((candidate) => candidate.id === id)
+  if (!electrode) return
+  const [first] = electrode.contacts
+  setState({
+    electrodeId: id,
+    contactNumber: first?.number ?? null,
+    centre: [...(first?.position ?? electrode.target)],
+  })
+}
+
+export function selectContact({ number, position }: Contact): void {
+  setState({ contactNumber: number, centre: [...position] })
+}
+
+export function stepElectrode(step: 1 | -1): void {
+  const electrodes = state.case?.electrodes ?? []
+  const at = electrodes.findIndex((electrode) => electrode.id === state.electrodeId)
+  const next = at === -1 ? electrodes[0] : electrodes[at + step]
+  if (next) selectElectrode(next.id)
+}
+
+export function stepContact(step: 1 | -1): void {
+  const contacts = selectedElectrode(state)?.contacts ?? []
+  const at = contacts.findIndex((contact) => contact.number === state.contactNumber)
+  const next = at === -1 ? contacts[0] : contacts[at + step]
+  if (next) selectContact(next)
+}
+
+export function toggleHidden(id: string): void {
+  const hidden = new Set(state.hidden)
+  if (!hidden.delete(id)) hidden.add(id)
+  setState({ hidden })
+}
+
+export async function findElectrodes(): Promise<void> {
+  retries.set('propose', () => void findElectrodes())
+  await ask<JobStarted>('electrodes.propose')
+}
+
+export type ElectrodeChange = Partial<
+  Pick<Electrode, 'name' | 'count_hint' | 'spacing_hint_mm' | 'reviewed'>
+>
+
+export function updateElectrode(id: string, change: ElectrodeChange): Promise<void> {
+  return editElectrode('electrode.update', { id, ...change })
+}
+
+export function refitElectrode(id: string, keepManual: boolean): Promise<void> {
+  return editElectrode('electrode.refit', { id, keep_manual: keepManual })
+}
+
+export async function deleteElectrode(id: string): Promise<void> {
+  if (!(await ask('electrode.delete', { id }))) return
+  setElectrodes((state.case?.electrodes ?? []).filter((electrode) => electrode.id !== id))
+}
+
+export async function undoOrRedo(method: 'undo' | 'redo'): Promise<void> {
+  const result = await ask<ElectrodeList>(method)
+  if (result) setElectrodes(result.electrodes)
+}
+
+/** Every method that changes one electrode answers with it. */
+async function editElectrode(method: string, params: object): Promise<void> {
+  const changed = await ask<Electrode>(method, params)
+  if (!changed) return
+  setElectrodes(
+    (state.case?.electrodes ?? []).map((electrode) =>
+      electrode.id === changed.id ? changed : electrode,
+    ),
+  )
+}
+
+/** Keeps the selection where it still points at something. */
+function setElectrodes(electrodes: Electrode[]): void {
+  if (!state.case) return
+  const selected = electrodes.find((electrode) => electrode.id === state.electrodeId)
+  const isContactLeft = selected?.contacts.some((c) => c.number === state.contactNumber)
+  setState({
+    case: { ...state.case, electrodes },
+    electrodeId: selected?.id ?? null,
+    contactNumber: isContactLeft ? state.contactNumber : null,
+  })
+}
+
 // Jobs
 
 /** What Retry does for a failed job, by job name. */
@@ -164,12 +277,15 @@ export function handleEvent(event: EngineEvent): void {
   setState({ jobs: jobsAfter(state.jobs, event) })
   if (event.name === 'create') handleCreate(event)
   else if (event.state === 'failed') showJobError(event.name, event.error)
+  else if (event.state === 'done' && event.name === 'propose') {
+    setElectrodes((event.result as ElectrodeList).electrodes)
+  }
 }
 
 function jobsAfter(jobs: Job[], event: JobEvent): Job[] {
   switch (event.state) {
     case 'queued':
-      return [...jobs, { id: event.job, running: false, fraction: 0, message: '' }]
+      return [...jobs, { id: event.job, name: event.name, running: false, fraction: 0, message: '' }]
     case 'running': {
       const { fraction, message } = event
       return jobs.map((job) =>

@@ -12,6 +12,7 @@ export function SliceView() {
   const base = useStore((s) => s.case?.scans.find((scan) => scan.id === s.shownScan))
   const overlay = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const opacity = useStore((s) => s.overlayOpacity)
+  const centre = useStore((s) => s.centre)
 
   useEffect(() => {
     const created: SliceScene = new SliceScene(
@@ -34,6 +35,10 @@ export function SliceView() {
       )
       .finally(() => setLoading(false))
   }, [scene, base, overlay, opacity])
+
+  useEffect(() => {
+    if (centre) scene?.centreOn(centre)
+  }, [scene, centre])
 
   return (
     <div className="slice-view">

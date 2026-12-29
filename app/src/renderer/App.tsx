@@ -1,3 +1,5 @@
+import { ElectrodeDetail } from './ElectrodeDetail'
+import { ElectrodeList } from './ElectrodeList'
 import { ErrorBar } from './ErrorBar'
 import { KeyHelp } from './KeyHelp'
 import { NewCase } from './NewCase'
@@ -14,7 +16,18 @@ export function App() {
     <div className="app">
       {folder && <TopBar />}
       <ErrorBar />
-      <main className="main">{folder ? <SliceView key={folder} /> : <Welcome />}</main>
+      <main className="main">
+        {!folder && <Welcome />}
+        {folder && (
+          <>
+            <aside className="side">
+              <ElectrodeList />
+              <ElectrodeDetail />
+            </aside>
+            <SliceView key={folder} />
+          </>
+        )}
+      </main>
       <StatusBar />
       {sheet === 'new-case' && <NewCase />}
       {sheet === 'keys' && <KeyHelp />}

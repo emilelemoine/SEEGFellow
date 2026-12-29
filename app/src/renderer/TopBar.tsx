@@ -1,5 +1,6 @@
 import type { Scan } from '../shared/protocol'
 import { CaseMenu } from './CaseMenu'
+import { GearMenu } from './GearMenu'
 import { setState, showScan, toggleOverlay, useStore, type View } from './store'
 
 const VIEWS: { key: string; view: View; title: string }[] = [
@@ -34,6 +35,9 @@ export function TopBar() {
         <button className="toggle" title="3D" disabled>
           D
         </button>
+      </div>
+      <div className="top-group top-right">
+        <GearMenu />
       </div>
     </header>
   )

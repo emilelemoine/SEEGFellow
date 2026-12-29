@@ -1,0 +1,48 @@
+/** Electrodes in words and colours. */
+
+import type { Contact, Electrode, Flag } from '../shared/protocol'
+
+const PALETTE_SIZE = 12
+
+/** Follows the id, so an electrode keeps its colour when others are deleted. */
+export function electrodeColor(electrode: Electrode): string {
+  const serial = Number(electrode.id.slice(1))
+  return `--electrode-${((serial - 1) % PALETTE_SIZE) + 1}`
+}
+
+/** What the CT shows; the user may have changed the numbers since. */
+export function highestNumber(electrode: Electrode): number {
+  return electrode.contacts.at(-1)?.number ?? 0
+}
+
+export function flagText(flag: Flag, electrode: Electrode): string {
+  switch (flag) {
+    case 'gap':
+      return 'a contact was estimated in a gap'
+    case 'merged':
+      return 'contacts were estimated inside merged metal'
+    case 'uneven_spacing':
+      return 'uneven spacing'
+    case 'count_mismatch':
+      return `typed count ${electrode.count_hint}, CT shows ${highestNumber(electrode)}`
+    case 'few_contacts':
+      return 'fewer than 4 contacts'
+    case 'near_other':
+      return 'another electrode is within 2 mm'
+  }
+}
+
+export function countText({ contacts }: Electrode): string {
+  const kinds = (['measured', 'estimated', 'manual'] as const)
+    .map((source) => ({ source, count: contacts.filter((c) => c.source === source).length }))
+    .filter(({ count }) => count > 0)
+    .map(({ source, count }) => `${count} ${source}`)
+  const total = `${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`
+  return kinds.length > 0 ? `${total} (${kinds.join(', ')})` : total
+}
+
+export const SOURCE_MARK: Record<Contact['source'], string> = {
+  measured: '',
+  estimated: 'e',
+  manual: 'm',
+}

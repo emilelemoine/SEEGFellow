@@ -8,7 +8,13 @@ from scipy.optimize import linear_sum_assignment
 from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.model import PlacementParams
 from seegfellow.path import Path3D
-from seegfellow.phantom import SCENARIOS, Phantom, PhantomElectrode, make_phantom
+from seegfellow.phantom import (
+    HEAD_ELECTRODES,
+    SCENARIOS,
+    Phantom,
+    PhantomElectrode,
+    make_phantom,
+)
 from seegfellow.review_sheet import run_case, write_electrode_sheet
 from seegfellow.shafts import Seed
 from seegfellow.spots import find_spots
@@ -19,14 +25,7 @@ PARAMS = PlacementParams()
 
 
 def head_phantom() -> Phantom:
-    """The second and fourth electrodes face each other across the midline, nearly in line."""
-    electrodes = [
-        PhantomElectrode((5.0, -12.0, 2.0), (1.0, -0.1, 0.1), n_contacts=6, bolt_mm=8.0),
-        PhantomElectrode((5.0, 10.0, -3.0), (1.0, 0.1, 0.0), n_contacts=6, bolt_mm=8.0),
-        PhantomElectrode((-5.0, -9.0, 4.0), (-1.0, -0.2, 0.15), n_contacts=6, bolt_mm=8.0),
-        PhantomElectrode((-5.0, 12.0, -4.0), (-1.0, 0.15, -0.1), n_contacts=6, bolt_mm=8.0),
-    ]
-    return make_phantom(electrodes, head=True, wire=True)
+    return make_phantom(HEAD_ELECTRODES, head=True, wire=True)
 
 
 def test_each_phantom_electrode_is_proposed_once():

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 from scipy.spatial.transform import Rotation
 
-from seegfellow.volume import Volume
+from seegfellow.case import CaseStore, Scan
+from seegfellow.volume import Volume, save_volume
 
 AIR_HU = -1024.0
 TISSUE_HU = 40.0
@@ -22,6 +24,19 @@ CAP_OFFSET_MM = 4.0
 WIRE_DIAMETER_MM = 1.0
 WIRE_POINTS = 60
 SUBSAMPLES = 5  # per voxel edge, for the share of a voxel that is metal
+
+T1_SHAPE = (96, 96, 96)
+T1_VOXEL_MM = (1.0, 1.0, 1.0)
+T1_BLUR_MM = 0.6
+T1_NOISE = 3.0
+CT_HU = (AIR_HU, 10.0, TISSUE_HU, 70.0, BONE_HU)  # every value of the head, and next its T1 one
+T1_GREY = (0.0, 60.0, 110.0, 160.0, 30.0)
+T1_HEAD_TURN_DEG = 8.0
+T1_HEAD_TURN_AXIS = np.array((1.0, 2.0, 2.0)) / 3.0
+T1_HEAD_MOVE_MM = (8.0, -6.0, 10.0)
+CORTEX_MM = 4.0
+LEFT_LABELS = (2, 3)  # inner part, outer part
+RIGHT_LABELS = (41, 42)
 
 
 @dataclass(frozen=True)
@@ -122,18 +137,24 @@ def _centred_affine(shape, voxel_mm, rotation_deg) -> np.ndarray:
 
 
 def _head(shape, affine) -> np.ndarray:
-    index = np.indices(shape, dtype=np.float32, sparse=True)
-    world = [sum(affine[r, c] * index[c] for c in range(3)) + affine[r, 3] for r in range(3)]
-
-    def ellipsoid(semi_axes, centre=(0.0, 0.0, 0.0)):
-        return sum(((world[r] - centre[r]) / semi_axes[r]) ** 2 for r in range(3)) <= 1
-
+    world = _world_grid(shape, affine)
     image = np.full(shape, AIR_HU, dtype=np.float32)
-    image[ellipsoid(HEAD_SEMI_AXES_MM + SKULL_MM)] = BONE_HU
-    image[ellipsoid(HEAD_SEMI_AXES_MM)] = TISSUE_HU
+    image[_in_ellipsoid(world, HEAD_SEMI_AXES_MM + SKULL_MM)] = BONE_HU
+    image[_in_ellipsoid(world, HEAD_SEMI_AXES_MM)] = TISSUE_HU
     for centre, radius, hu in INNER_BALLS:
-        image[ellipsoid((radius,) * 3, centre)] = hu
+        image[_in_ellipsoid(world, (radius,) * 3, centre)] = hu
     return image
+
+
+def _world_grid(shape, affine) -> list[np.ndarray]:
+    """The world x, y and z of every voxel."""
+    index = np.indices(shape, dtype=np.float32, sparse=True)
+    return [sum(affine[r, c] * index[c] for c in range(3)) + affine[r, 3] for r in range(3)]
+
+
+def _in_ellipsoid(world, semi_axes, centre=(0.0, 0.0, 0.0)) -> np.ndarray:
+    squared = [((world[r] - centre[r]) / semi_axes[r]) ** 2 for r in range(3)]
+    return np.less_equal(squared[0] + squared[1] + squared[2], 1.0)
 
 
 def _draw_electrode(metal: np.ndarray, affine: np.ndarray, electrode: PhantomElectrode) -> None:
@@ -279,3 +300,53 @@ SCENARIOS: dict[str, Scenario] = {
         )
     ),
 }
+
+# The second and fourth electrodes face each other across the midline, nearly in line.
+HEAD_ELECTRODES = (
+    PhantomElectrode((5.0, -12.0, 2.0), (1.0, -0.1, 0.1), n_contacts=6, bolt_mm=8.0),
+    PhantomElectrode((5.0, 10.0, -3.0), (1.0, 0.1, 0.0), n_contacts=6, bolt_mm=8.0),
+    PhantomElectrode((-5.0, -9.0, 4.0), (-1.0, -0.2, 0.15), n_contacts=6, bolt_mm=8.0),
+    PhantomElectrode((-5.0, 12.0, -4.0), (-1.0, 0.15, -0.1), n_contacts=6, bolt_mm=8.0),
+)
+
+
+def make_phantom_case(folder: Path) -> None:
+    """A case with a CT and a T1 of one head, not aligned to each other, and no electrodes.
+
+    Labels of the brain on the T1 grid go beside the folder, in `<folder name>-labels.nii.gz`.
+    """
+    store = CaseStore.create(folder, folder.name)
+    t1, labels = _t1_and_labels()
+    ct = make_phantom(HEAD_ELECTRODES, head=True, wire=True).ct
+    for scan, volume in (
+        (Scan.unaligned("t1", "T1", "t1"), t1),
+        (Scan.unaligned("ct", "CT", "ct"), ct),
+    ):
+        whole = Volume(np.rint(volume.data).astype(np.int16), volume.affine)
+        save_volume(whole, folder / scan.file)
+        store.data.scans.append(scan)
+    store.save()
+    save_volume(labels, folder.with_name(f"{folder.name}-labels.nii.gz"))
+
+
+def _t1_and_labels() -> tuple[Volume, Volume]:
+    affine = _centred_affine(T1_SHAPE, T1_VOXEL_MM, (0.0, 0.0, 0.0))
+    head_to_t1 = np.eye(4)
+    turn = np.radians(T1_HEAD_TURN_DEG) * T1_HEAD_TURN_AXIS
+    head_to_t1[:3, :3] = Rotation.from_rotvec(turn).as_matrix()
+    head_to_t1[:3, 3] = T1_HEAD_MOVE_MM
+    voxel_to_head = np.linalg.inv(head_to_t1) @ affine
+
+    image = np.interp(_head(T1_SHAPE, voxel_to_head), CT_HU, T1_GREY)
+    image = ndimage.gaussian_filter(image, T1_BLUR_MM)
+    image += np.random.default_rng(0).normal(0.0, T1_NOISE, T1_SHAPE)
+
+    world = _world_grid(T1_SHAPE, voxel_to_head)
+    is_brain = _in_ellipsoid(world, HEAD_SEMI_AXES_MM)
+    is_inner = _in_ellipsoid(world, HEAD_SEMI_AXES_MM - CORTEX_MM)
+    is_left = world[0] < 0
+    labels = np.zeros(T1_SHAPE, dtype=np.uint8)
+    for side, (inner, outer) in ((is_left, LEFT_LABELS), (~is_left, RIGHT_LABELS)):
+        labels[side & is_brain] = outer
+        labels[side & is_inner] = inner
+    return Volume(np.maximum(image, 0.0), affine), Volume(labels, affine)

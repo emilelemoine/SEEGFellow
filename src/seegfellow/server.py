@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from seegfellow import __version__
+from seegfellow.case import CaseError, CaseStore, NotFound
 from seegfellow.jobs import JobError
 
 PROTOCOL_VERSION = 1
@@ -38,8 +39,11 @@ class Server:
         self._out = out
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()  # held while the case is read or changed
+        self._store: CaseStore | None = None
         self._methods: dict[str, Callable[..., Any]] = {
             "ping": self._ping,
+            "case.open": self._case_open,
+            "case.close": self._case_close,
         }
 
     def handle(self, request: dict) -> dict:
@@ -50,6 +54,9 @@ class Server:
                 return {"id": request_id, "result": self._call(request)}
         except JobError as error:
             return {"id": request_id, "error": error.to_json()}
+        except CaseError as error:
+            code = "not_found" if isinstance(error, NotFound) else "bad_request"
+            return {"id": request_id, "error": JobError(code, str(error)).to_json()}
         except Exception as error:
             traceback.print_exc()
             message = f"Unexpected problem in the engine: {error}"
@@ -87,6 +94,23 @@ class Server:
 
     def _ping(self) -> dict:
         return {"engine_version": __version__, "protocol": PROTOCOL_VERSION}
+
+    def _case_open(self, folder: str) -> dict:
+        self._store = CaseStore.open(Path(folder))
+        return self._case_json()
+
+    def _case_close(self) -> dict:
+        self._store = None
+        return {}
+
+    def _open_store(self) -> CaseStore:
+        if self._store is None:
+            raise JobError("no_case", "No case is open.")
+        return self._store
+
+    def _case_json(self) -> dict:
+        store = self._open_store()
+        return {**store.data.to_json(), "folder": str(store.folder)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -333,6 +333,18 @@ def test_changing_the_ct_matrix_moves_electrodes_with_it(case_folder, server, wi
     np.testing.assert_allclose(positions(refitted), positions(shifted[0]), atol=0.2)
 
 
+def test_an_electrode_added_after_the_ct_moved_finds_its_metal(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    found = propose(server, wire)[0]
+    moved = call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())["electrodes"][0]
+    call(server, "electrode.delete", id=found["id"])
+
+    ends = positions(moved)[[0, -1]] + (0.0, 0.0, 2.0)  # the contacts are found by their spots
+    added = call(server, "electrode.add", target=ends[0].tolist(), entry=ends[1].tolist())
+
+    np.testing.assert_allclose(positions(added), positions(moved), atol=0.2)
+
+
 def test_undo_after_a_matrix_change_stays_in_the_new_frame(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     before = propose(server, wire)

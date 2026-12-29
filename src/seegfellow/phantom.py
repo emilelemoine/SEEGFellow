@@ -1,0 +1,193 @@
+"""Synthetic CTs with known contact positions, for the tests and the demo case."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial.transform import Rotation
+
+from seegfellow.volume import Volume
+
+AIR_HU = -1024.0
+TISSUE_HU = 40.0
+BONE_HU = 1000.0
+HEAD_SEMI_AXES_MM = np.array((24.0, 29.0, 22.0))
+SKULL_MM = 4.0
+INNER_BALLS = (((8.0, -5.0, 4.0), 6.0, 10.0), ((-10.0, 9.0, -6.0), 4.0, 70.0))  # centre, radius, HU
+BOLT_DIAMETER_MM = 4.0
+BOLT_OFFSET_MM = 5.0
+WIRE_DIAMETER_MM = 1.0
+WIRE_POINTS = 60
+SUBSAMPLES = 5  # per voxel edge, for the share of a voxel that is metal
+
+
+@dataclass(frozen=True)
+class PhantomElectrode:
+    target: tuple[float, float, float]  # centre of contact 1, world mm
+    direction: tuple[float, float, float]  # deep -> entry, any length
+    n_contacts: int
+    spacing_mm: float = 3.5
+    contact_length_mm: float = 2.0
+    diameter_mm: float = 0.8
+    bend_mm: float = 0.0  # sideways sag at mid-length of a circular arc
+    missing: tuple[int, ...] = ()  # contact numbers with no metal
+    merged: tuple[int, ...] = ()  # n: the gap between n and n+1 is filled with metal
+    extra_gap: tuple[tuple[int, float], ...] = ()  # (n, mm): add mm between n and n+1
+    bolt_mm: float = 0.0  # 4 mm thick rod of this length, 5 mm past the last contact
+
+    def arc_positions(self) -> np.ndarray:
+        """Arc length of every contact centre from contact 1, (n_contacts,)."""
+        gaps = np.full(self.n_contacts - 1, self.spacing_mm)
+        for number, extra_mm in self.extra_gap:
+            gaps[number - 1] += extra_mm
+        return np.concatenate(([0.0], np.cumsum(gaps)))
+
+    def point(self, s: float) -> np.ndarray:
+        """World position at arc length `s` from contact 1."""
+        along = np.asarray(self.direction) / np.linalg.norm(self.direction)
+        if self.bend_mm == 0:
+            return np.asarray(self.target) + s * along
+        side = np.cross(along, np.eye(3)[np.argmin(np.abs(along))])
+        side /= np.linalg.norm(side)
+        length = self.arc_positions()[-1]
+        radius = length**2 / (8 * self.bend_mm)
+        half_angle = length / (2 * radius)
+        angle = s / radius - half_angle
+        forward = radius * (np.sin(angle) + np.sin(half_angle))
+        sideways = radius * (np.cos(angle) - np.cos(half_angle))
+        return np.asarray(self.target) + forward * along + sideways * side
+
+
+@dataclass(frozen=True)
+class Phantom:
+    ct: Volume
+    truth: list[np.ndarray]  # per electrode (n_contacts, 3); row n-1 is contact n
+
+
+@dataclass(frozen=True)
+class Scenario:
+    electrodes: tuple[PhantomElectrode, ...]
+    phantom_args: dict = field(default_factory=dict)  # keyword arguments for make_phantom
+    hints: tuple[tuple[int | None, float | None], ...] | None = None  # (count, spacing)
+    seed_offset_mm: float = 2.0  # how far the test moves each seed end off the truth
+
+
+def make_phantom(
+    electrodes: Sequence[PhantomElectrode],
+    shape: tuple[int, int, int] = (160, 160, 160),
+    voxel_mm: tuple[float, float, float] = (0.45, 0.45, 0.5),
+    rotation_deg: tuple[float, float, float] = (10.0, -15.0, 20.0),
+    head: bool = False,
+    wire: bool = False,
+    metal_hu: float = 30000.0,
+    blur_sigma_mm: float = 0.45,
+    noise_hu: float = 20.0,
+    clip_hu: float | None = 3071.0,
+    seed: int = 0,
+) -> Phantom:
+    """Draw the electrodes, then blur, add noise and clip as a CT scanner would.
+
+    The world origin is the centre of the volume and the grid is oblique to the world.
+    """
+    affine = _centred_affine(shape, voxel_mm, rotation_deg)
+    metal = np.zeros(shape, dtype=np.float32)
+    for electrode in electrodes:
+        _draw_electrode(metal, affine, electrode)
+    if wire:
+        _draw_wire(metal, affine)
+
+    image = _head(shape, affine) if head else np.full(shape, TISSUE_HU, dtype=np.float32)
+    image += metal * (metal_hu - image)
+    image = ndimage.gaussian_filter(image, blur_sigma_mm / np.asarray(voxel_mm))
+    image += np.random.default_rng(seed).normal(0.0, noise_hu, shape).astype(np.float32)
+    np.clip(image, AIR_HU, clip_hu, out=image)
+
+    truth = [np.array([e.point(s) for s in e.arc_positions()]) for e in electrodes]
+    return Phantom(Volume(image, affine), truth)
+
+
+def _centred_affine(shape, voxel_mm, rotation_deg) -> np.ndarray:
+    affine = np.eye(4)
+    rotation = Rotation.from_euler("xyz", rotation_deg, degrees=True).as_matrix()
+    affine[:3, :3] = rotation @ np.diag(voxel_mm)
+    affine[:3, 3] = -affine[:3, :3] @ ((np.asarray(shape) - 1) / 2)
+    return affine
+
+
+def _head(shape, affine) -> np.ndarray:
+    index = np.indices(shape, dtype=np.float32, sparse=True)
+    world = [sum(affine[r, c] * index[c] for c in range(3)) + affine[r, 3] for r in range(3)]
+
+    def ellipsoid(semi_axes, centre=(0.0, 0.0, 0.0)):
+        return sum(((world[r] - centre[r]) / semi_axes[r]) ** 2 for r in range(3)) <= 1
+
+    image = np.full(shape, AIR_HU, dtype=np.float32)
+    image[ellipsoid(HEAD_SEMI_AXES_MM + SKULL_MM)] = BONE_HU
+    image[ellipsoid(HEAD_SEMI_AXES_MM)] = TISSUE_HU
+    for centre, radius, hu in INNER_BALLS:
+        image[ellipsoid((radius,) * 3, centre)] = hu
+    return image
+
+
+def _draw_electrode(metal: np.ndarray, affine: np.ndarray, electrode: PhantomElectrode) -> None:
+    arc = electrode.arc_positions()
+    half = electrode.contact_length_mm / 2
+    radius = electrode.diameter_mm / 2
+    for number, s in enumerate(arc, start=1):
+        if number not in electrode.missing:
+            _draw_rod(metal, affine, electrode.point(s - half), electrode.point(s + half), radius)
+    for number in electrode.merged:
+        ends = electrode.point(arc[number - 1]), electrode.point(arc[number])
+        _draw_rod(metal, affine, *ends, radius)
+    if electrode.bolt_mm > 0:
+        start = arc[-1] + BOLT_OFFSET_MM
+        ends = electrode.point(start), electrode.point(start + electrode.bolt_mm)
+        _draw_rod(metal, affine, *ends, BOLT_DIAMETER_MM / 2)
+
+
+def _draw_wire(metal: np.ndarray, affine: np.ndarray) -> None:
+    """A curve over the top of the head, lying on its surface."""
+    radius = WIRE_DIAMETER_MM / 2
+    semi_axes = HEAD_SEMI_AXES_MM + SKULL_MM + radius
+    angle = np.linspace(np.radians(30), np.radians(150), WIRE_POINTS)
+    tilt = 0.4 * np.sin(2 * angle)
+    unit = np.stack((np.cos(angle), np.sin(angle) * np.sin(tilt), np.sin(angle) * np.cos(tilt)), 1)
+    points = unit * semi_axes
+    for start, end in zip(points[:-1], points[1:], strict=True):
+        overlap = radius * (end - start) / np.linalg.norm(end - start)
+        _draw_rod(metal, affine, start - overlap, end + overlap, radius)
+
+
+def _draw_rod(metal, affine, start: np.ndarray, end: np.ndarray, radius: float) -> None:
+    """Raise `metal` to the share of each voxel that lies inside a cylinder."""
+    inverse = np.linalg.inv(affine)
+    ends = np.stack((start, end)) @ inverse[:3, :3].T + inverse[:3, 3]
+    margin = radius * np.linalg.norm(inverse[:3, :3], axis=1) + 1
+    low = np.maximum(np.floor(ends.min(0) - margin), 0).astype(int)
+    high = np.minimum(np.ceil(ends.max(0) + margin) + 1, metal.shape).astype(int)
+    if np.any(high <= low):
+        return
+
+    size = high - low
+    fine = [low[a] - 0.5 + (np.arange(size[a] * SUBSAMPLES) + 0.5) / SUBSAMPLES for a in range(3)]
+    grid = np.stack(np.meshgrid(*fine, indexing="ij"), axis=-1)
+    offset = grid @ affine[:3, :3].T + affine[:3, 3] - start
+    length = np.linalg.norm(end - start)
+    axis = (end - start) / length
+    along = offset @ axis
+    across_squared = np.sum(offset**2, axis=-1) - along**2
+    inside = (along >= 0) & (along <= length) & (across_squared <= radius**2)
+    blocks = inside.reshape(size[0], SUBSAMPLES, size[1], SUBSAMPLES, size[2], SUBSAMPLES)
+    region = tuple(slice(lo, hi) for lo, hi in zip(low, high, strict=True))
+    metal[region] = np.maximum(metal[region], blocks.mean(axis=(1, 3, 5)))
+
+
+STRAIGHT = PhantomElectrode(target=(-14.0, 9.0, -8.0), direction=(1.0, -0.5, 0.4), n_contacts=10)
+
+SCENARIOS: dict[str, Scenario] = {
+    "straight": Scenario((STRAIGHT,)),
+    "not_clipped": Scenario((STRAIGHT,), {"clip_hu": None}),
+}

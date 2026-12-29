@@ -19,7 +19,7 @@ HEMISPHERE_LABELS = {
     "rh": (41, 42, 43, 44, 46, 47, 49, 50, 51, 52, 53, 54, 58, 60, *range(2001, 2036)),
 }
 SURFACE_BLUR_VOXELS = 0.7
-MIN_NAMED_SHARE = 0.9  # of the voxels in a region; a few of aseg have no name in SynthSeg
+MIN_NAMED_SHARE = 0.9  # of the labelled voxels; a few of aseg have no name in SynthSeg
 NOT_LABELS = (
     "This file does not hold brain regions with FreeSurfer's label numbers. "
     "Choose a segmentation such as aseg, aparc+aseg or the output of SynthSeg."
@@ -54,7 +54,7 @@ def hemisphere_surfaces(segmentation: Volume, out_dir: Path) -> dict[str, Path]:
 
 
 def as_segmentation(volume: Volume) -> Volume:
-    """The volume with whole label numbers; raises `InvalidScan` when it holds none."""
+    """The volume with whole label numbers; raises `InvalidScan` unless they are FreeSurfer's."""
     labels = np.rint(volume.data).astype(np.int32)
     is_brain = labels != BACKGROUND
     is_named = np.isin(labels, list(region_names())) & is_brain

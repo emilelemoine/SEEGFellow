@@ -72,7 +72,8 @@ function AlongElectrode({ electrode, size }: { electrode: Electrode; size: Size 
   const [ctWindow, setCtWindow] = useState(CT_WINDOW)
   const [drag, setDrag] = useState<Drag | null>(null)
   const pressed = useRef({ x: 0, y: 0 })
-  useEffect(() => setDrag(null), [electrode.id])
+  const ctIsAt = useStore(ctPlace)
+  useEffect(() => setDrag(null), [electrode.id, ctIsAt])
 
   const layout = useMemo(
     () => (loaded ? layOut(size, loaded.block, zoom) : null),

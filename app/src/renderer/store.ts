@@ -297,14 +297,20 @@ export async function alignAutomatically(id: string): Promise<void> {
 
 export async function acceptAlignment(): Promise<void> {
   const id = state.alignScan
+  const scan = movingScan(state)
+  // A scan that was right from the start still has to be told from one never aligned.
+  if (scan?.alignment === 'identity' && !state.unsentMove) {
+    setState({ unsentMove: { scanId: scan.id, matrix: scan.to_t1 } })
+  }
   await sendMove()
-  const scan = await ask<Scan>('scan.accept_alignment', { scan_id: id })
-  if (!scan || !state.case) return
-  setState({ case: { ...state.case, scans: withScan(scan) } })
+  const accepted = await ask<Scan>('scan.accept_alignment', { scan_id: id })
+  if (!accepted || !state.case) return
+  setState({ case: { ...state.case, scans: withScan(accepted) } })
   if (state.alignScan === id) leaveAligning()
 }
 
 function takePlacement({ scan, electrodes }: Placement): void {
+  if (scan.kind === 'ct') setState({ newTarget: null }) // it was clicked where the CT was
   setElectrodes(electrodes, state.contactNumber, withScan(scan))
 }
 
@@ -631,7 +637,9 @@ export function handleEvent(event: EngineEvent): void {
   else if (event.state === 'done' && event.name === 'propose') {
     setElectrodes((event.result as ElectrodeList).electrodes)
   } else if (event.state === 'done' && event.name === 'align') {
-    takePlacement(event.result as Placement)
+    const placed = event.result as Placement
+    if (state.unsentMove?.scanId === placed.scan.id) setState({ unsentMove: null })
+    takePlacement(placed)
   } else if (event.state === 'done' && event.name === 'add_scan' && state.case) {
     const scans = [...state.case.scans, event.result as Scan]
     setState({ case: { ...state.case, scans } })

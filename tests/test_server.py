@@ -370,6 +370,16 @@ def test_align_result_is_discarded_if_the_scan_moved(case_folder, server, wire):
     assert ct["to_t1"] == TURN.tolist()
 
 
+def test_a_job_queued_before_a_new_case_does_not_touch_it(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    scans = {scan: str(case_folder / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
+    call(server, "case.create", folder=str(case_folder.parent / "new"), name="New", **scans)
+
+    job = call(server, "scan.align", scan_id="ct", from_current=False)["job"]
+
+    assert events_until(wire, job, "failed")[-1]["error"]["code"] == "no_case"
+
+
 def test_added_scan_is_laid_on_the_t1_and_can_be_removed(case_folder, server, wire):
     opened = call(server, "case.open", folder=str(case_folder))
     t1 = nib.load(case_folder / "scans/t1.nii.gz")

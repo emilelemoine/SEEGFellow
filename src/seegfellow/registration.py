@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from contextlib import suppress
 from itertools import product
 from pathlib import Path
 
@@ -99,7 +100,8 @@ def _search(fixed: sitk.Image, moving: sitk.Image) -> sitk.Euler3DTransform:
     for transform in starts:
         method = _descent(SEARCH_SHARE)
         method.SetInitialTransform(transform, inPlace=True)
-        method.Execute(fine, small_moving)
+        with suppress(RuntimeError):  # it has left the other scan; the rest may not
+            method.Execute(fine, small_moving)
     return min(starts, key=lambda t: _mismatch(fine, small_moving, t))
 
 

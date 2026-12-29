@@ -217,6 +217,24 @@ class Server:
         self.jobs.cancel(job)  # a job that has just ended is no error
         return {}
 
+    def _submit_for_case(
+        self,
+        name: str,
+        target: Callable[..., dict],
+        prepare: Callable[[], tuple],
+        on_done: Callable[[dict], dict],
+        cleanup: Callable[[], None] | None = None,
+    ) -> str:
+        """Queue a job on the open case. It fails if a new case has taken its place by then."""
+        case = self._case()
+
+        def prepare_if_open() -> tuple:
+            if self._open_case is not case:
+                raise JobError("no_case", "Another case was opened before this could start.")
+            return prepare()
+
+        return self.jobs.submit(name, target, prepare_if_open, on_done, cleanup)
+
     def _scan_add(self, path: str, name: str) -> dict:
         store = self._case().store
         partial = store.folder / "scans" / f".{uuid.uuid4().hex}.nii.gz"
@@ -230,7 +248,7 @@ class Server:
             store.save()
             return asdict(scan)
 
-        job = self.jobs.submit(
+        job = self._submit_for_case(
             "add_scan",
             add_scan,
             prepare=lambda: (Path(path), partial, store.folder / store.scan("t1").file),
@@ -253,7 +271,7 @@ class Server:
                 raise JobError("stale", "The scan was moved while aligning. Run it again.")
             return self._place_scan(scan, result["to_t1"], "auto")
 
-        return {"job": self.jobs.submit("align", align_scan, prepare, on_done)}
+        return {"job": self._submit_for_case("align", align_scan, prepare, on_done)}
 
     def _scan_set_matrix(self, scan_id: str, to_t1: list[list[float]]) -> dict:
         return self._place_scan(self._movable_scan(scan_id)[1], to_t1, "manual")
@@ -470,7 +488,7 @@ class Server:
             store.save()
             return self._anatomy_json()
 
-        return self.jobs.submit(
+        return self._submit_for_case(
             name,
             target,
             prepare=lambda: (source, partial, *args),
@@ -481,7 +499,7 @@ class Server:
     def _submit_surfaces(self) -> None:
         """Queue making the surfaces again; someone has deleted `derived/`."""
         folder = self._case().store.folder
-        self.jobs.submit(
+        self._submit_for_case(
             "surfaces",
             make_surfaces,
             prepare=lambda: (folder / SEGMENTATION_FILE, folder / Path(SURFACE_FILES["lh"]).parent),

@@ -26,9 +26,11 @@ def surface_of(mask: Volume, blur_voxels: float) -> tuple[np.ndarray, np.ndarray
 
 
 def save_surface(vertices: np.ndarray, triangles: np.ndarray, path: Path) -> None:
-    """Write a GIFTI file."""
+    """Write a GIFTI file, whole or not at all."""
     arrays = [
         GiftiDataArray(vertices.astype(np.float32), intent="NIFTI_INTENT_POINTSET"),
         GiftiDataArray(triangles.astype(np.int32), intent="NIFTI_INTENT_TRIANGLE"),
     ]
-    save(GiftiImage(darrays=arrays), path)
+    partial = path.with_name(f".{path.name}")
+    save(GiftiImage(darrays=arrays), partial)
+    partial.replace(path)

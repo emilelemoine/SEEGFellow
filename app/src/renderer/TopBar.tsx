@@ -1,7 +1,7 @@
 import type { Scan } from '../shared/protocol'
 import { CaseMenu } from './CaseMenu'
 import { GearMenu } from './GearMenu'
-import { showScan, showView, toggleOverlay, toggleReview, useStore, type View } from './store'
+import { showScan, showView, showWholeHead, toggleOverlay, toggleReview, useStore, type View } from './store'
 
 const VIEWS: { key: string; view: View; title: string }[] = [
   { key: 'A', view: 'axial', title: 'Axial' },
@@ -33,7 +33,12 @@ export function TopBar() {
             {item.key}
           </button>
         ))}
-        <button className="toggle" title="3D" disabled>
+        <button
+          className="toggle"
+          title="Whole head"
+          aria-pressed={view === '3d'}
+          onClick={showWholeHead}
+        >
           D
         </button>
         <button

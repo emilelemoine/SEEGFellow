@@ -76,6 +76,10 @@ export interface Block {
   frames: Frame[]
 }
 
+export interface HeadSurface {
+  head: string
+}
+
 export interface EngineError {
   code: string
   message: string

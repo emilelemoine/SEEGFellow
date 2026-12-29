@@ -11,7 +11,7 @@ const RING_RADIUS_MM = 1.4
 const MIN_RING_RADIUS_PX = 5
 const LABEL_GAP_PX = 4
 const DASH = [3, 3]
-const LABEL_FONT = '12px system-ui'
+export const LABEL_FONT = '12px system-ui'
 
 const CROSSHAIR_GAP_PX = 12
 const CROSSHAIR_OPACITY = 0.7
@@ -28,7 +28,7 @@ export function startDrawing(canvas: HTMLCanvasElement): CanvasRenderingContext2
 }
 
 /** A colour from styles.css. */
-function cssColor(name: string): string {
+export function cssColor(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name)
 }
 

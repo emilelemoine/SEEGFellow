@@ -37,7 +37,7 @@ const MIN_ZOOM = 1
 const MAX_ZOOM = 20
 
 /** NiiVue with its keys, wheel and double-click replaced by ours. */
-class SliceNiivue extends Niivue {
+class OurNiivue extends Niivue {
   onDrawn = (): void => {}
   onWheel = (_: WheelEvent): void => {}
 
@@ -57,9 +57,95 @@ class SliceNiivue extends Niivue {
   override resetBriCon(): void {}
 }
 
+const HEAD_COLOR = [215, 220, 230, 255]
+const HEAD_OPACITY = 0.45
+/** From the front left and a little above. */
+const FIRST_AZIMUTH = 215
+const FIRST_ELEVATION = 15
+const MIN_SCALE = 0.7
+const MAX_SCALE = 8
+
+export interface ScenePosition {
+  x: number
+  y: number
+}
+
+/** One canvas that shows the head in 3D. */
+export class HeadScene {
+  private readonly nv: OurNiivue
+
+  constructor(onDrawn: () => void) {
+    this.nv = new OurNiivue({
+      dragAndDropEnabled: false,
+      isOrientCube: false,
+      show3Dcrosshair: false,
+      backColor: [0, 0, 0, 1],
+      logLevel: 'error',
+      loadingText: '',
+      crosshairWidth: 0,
+      mouseEventConfig: {
+        leftButton: { primary: DRAG_MODE.crosshair },
+        rightButton: DRAG_MODE.none,
+        centerButton: DRAG_MODE.none,
+      },
+    })
+    this.nv.onDrawn = onDrawn
+    this.nv.onWheel = ({ deltaY }) => {
+      const wanted = this.nv.scene.volScaleMultiplier * Math.exp(-deltaY * ZOOM_PER_WHEEL_PX)
+      this.nv.setScale(Math.min(MAX_SCALE, Math.max(MIN_SCALE, wanted)))
+    }
+  }
+
+  async attach(canvas: HTMLCanvasElement): Promise<void> {
+    await this.nv.attachToCanvas(canvas)
+    this.nv.setSliceType(SLICE_TYPE.RENDER)
+    this.nv.setRenderAzimuthElevation(FIRST_AZIMUTH, FIRST_ELEVATION)
+  }
+
+  dispose(): void {
+    release(this.nv)
+  }
+
+  async showHead(file: string): Promise<void> {
+    const url = `case://case/${file}`
+    await this.nv.loadMeshes([{ url, rgba255: HEAD_COLOR, opacity: HEAD_OPACITY }])
+  }
+
+  /** The lowest and highest corner of the head, once it is shown. */
+  extent(): [Point, Point] | null {
+    if (this.nv.meshes.length === 0) return null
+    const [low, high] = this.nv.sceneExtentsMinMax()
+    return [
+      [low[0], low[1], low[2]],
+      [high[0], high[1], high[2]],
+    ]
+  }
+
+  /** Where a point is drawn, in CSS pixels from the canvas's top left corner. */
+  toCanvas(point: Point): ScenePosition {
+    const { canvas, scene } = this.nv
+    const whole = [0, 0, 0, 0]
+    const { renderAzimuth, renderElevation } = scene
+    const [m] = this.nv.calculateMvpMatrix(null, whole, renderAzimuth, renderElevation)
+    const [x, y] = [0, 1].map(
+      (row) => m[row] * point[0] + m[4 + row] * point[1] + m[8 + row] * point[2] + m[12 + row],
+    )
+    return {
+      x: ((x + 1) / 2) * canvas!.clientWidth,
+      y: ((1 - y) / 2) * canvas!.clientHeight,
+    }
+  }
+}
+
+function release(nv: Niivue): void {
+  const { gl } = nv
+  nv.cleanup()
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+}
+
 /** One canvas that shows a slice of one scan, with a second scan laid over it. */
 export class SliceScene {
-  private readonly nv: SliceNiivue
+  private readonly nv: OurNiivue
   private readonly images = new Map<string, Promise<NVImage>>()
   private plane: Plane = 'axial'
   private wheel = { travelled: 0, at: 0 }
@@ -68,7 +154,7 @@ export class SliceScene {
   private firstCentre: Point | null = null
 
   constructor(onMoved: (position: Point) => void, onDrawn: () => void) {
-    this.nv = new SliceNiivue({
+    this.nv = new OurNiivue({
       dragAndDropEnabled: false,
       isColorbar: false,
       isOrientCube: false,
@@ -99,9 +185,7 @@ export class SliceScene {
   }
 
   dispose(): void {
-    const { gl } = this.nv
-    this.nv.cleanup()
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    release(this.nv)
   }
 
   /** NiiVue reslices every scan to the grid of the first one, so `base` keeps its own. */

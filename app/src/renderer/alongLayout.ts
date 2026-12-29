@@ -38,18 +38,44 @@ export interface AlongLayout {
 export const TICK_PX = 16
 const TICK_BAND_PX = 36
 const MARGIN_PX = 16
-const SQUARE_SHARE = 0.22
-const MIN_SQUARE_PX = 160
-const MAX_SQUARE_PX = 300
+const NAME_PX = 24
+const COLUMN_SHARE = 0.36
+const MIN_COLUMN_PX = 300
+const MAX_COLUMN_PX = 520
 const MAX_ZOOM = 12
 
-export function layOut(size: { width: number; height: number }, block: Block, zoom: Zoom): AlongLayout {
+export interface Size {
+  width: number
+  height: number
+}
+
+/** The right-hand column: the whole head, and the two cuts across the path under it. */
+function columnOf({ width, height }: Size): { overview: Rect; squares: [Rect, Rect] } {
+  const wanted = Math.min(MAX_COLUMN_PX, Math.max(MIN_COLUMN_PX, width * COLUMN_SHARE))
+  const side = (wanted - 2 * MARGIN_PX) / 2
+  const left = width - wanted
+  const top = height - side - NAME_PX
+  const square = (column: number): Rect => ({
+    left: left + column * (side + MARGIN_PX),
+    top,
+    width: side,
+    height: side,
+  })
+  return {
+    overview: { left, top: 0, width: wanted, height: top - MARGIN_PX },
+    squares: [square(0), square(1)],
+  }
+}
+
+export function overviewRect(size: Size): Rect {
+  return columnOf(size).overview
+}
+
+export function layOut(size: Size, block: Block, zoom: Zoom): AlongLayout {
   const rowHeight = size.height / 2
-  const wanted = Math.min(MAX_SQUARE_PX, Math.max(MIN_SQUARE_PX, size.width * SQUARE_SHARE))
-  const square = Math.min(wanted, rowHeight - 2 * TICK_BAND_PX)
-  const squareLeft = size.width - square - MARGIN_PX
+  const { overview, squares } = columnOf(size)
   const left = MARGIN_PX
-  const width = squareLeft - 2 * MARGIN_PX
+  const width = overview.left - 2 * MARGIN_PX
 
   const lengthMm = block.shape[0] * block.mm_per_px
   const acrossMm = 2 * block.half_width_mm
@@ -67,16 +93,10 @@ export function layOut(size: { width: number; height: number }, block: Block, zo
     height,
     top: row * rowHeight + (rowHeight - height) / 2,
   })
-  const squareAt = (row: number): Rect => ({
-    left: squareLeft,
-    width: square,
-    height: square,
-    top: row * rowHeight + (rowHeight - square) / 2,
-  })
   return {
     strips: [strip('u', 0), strip('v', 1)],
-    ctSquare: squareAt(0),
-    t1Square: squareAt(1),
+    ctSquare: squares[0],
+    t1Square: squares[1],
     zoom: { factor, startMm },
     visibleMm,
     xOf: (s) => left + (s - startMm) * pxPerMm,

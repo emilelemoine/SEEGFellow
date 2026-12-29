@@ -1,6 +1,6 @@
-import { AlongView } from './AlongView'
 import { ElectrodeDetail } from './ElectrodeDetail'
 import { ElectrodeList } from './ElectrodeList'
+import { ElectrodeViews } from './ElectrodeViews'
 import { ErrorBar } from './ErrorBar'
 import { KeyHelp } from './KeyHelp'
 import { NewCase } from './NewCase'
@@ -13,7 +13,6 @@ import { Welcome } from './Welcome'
 export function App() {
   const folder = useStore((s) => s.case?.folder)
   const sheet = useStore((s) => s.sheet)
-  const isAlong = useStore((s) => s.view === 'along')
   return (
     <div className="app">
       {folder && <TopBar />}
@@ -28,7 +27,7 @@ export function App() {
             </aside>
             <div className="views">
               <SliceView key={folder} />
-              {isAlong && <AlongView />}
+              <ElectrodeViews key={`electrodes ${folder}`} />
             </div>
           </>
         )}

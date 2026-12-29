@@ -1,6 +1,15 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react'
 import type { Block, Contact, Electrode } from '../shared/protocol'
-import { type AlongLayout, contains, layOut, type Rect, type Strip, TICK_PX, type Zoom } from './alongLayout'
+import {
+  type AlongLayout,
+  contains,
+  layOut,
+  type Rect,
+  type Size,
+  type Strip,
+  TICK_PX,
+  type Zoom,
+} from './alongLayout'
 import {
   type BlockPoint,
   crossSection,
@@ -38,7 +47,7 @@ const DRAG_SLACK_PX = 2
 const RIGHT_BUTTON = 2
 const HIT_WIDTH_PX = 14
 
-export function AlongView() {
+export function AlongView({ size }: { size: Size }) {
   const electrode = useStore(selectedElectrode)
   if (!electrode) {
     return (
@@ -47,10 +56,10 @@ export function AlongView() {
       </div>
     )
   }
-  return <AlongElectrode electrode={electrode} />
+  return <AlongElectrode electrode={electrode} size={size} />
 }
 
-function AlongElectrode({ electrode }: { electrode: Electrode }) {
+function AlongElectrode({ electrode, size }: { electrode: Electrode; size: Size }) {
   const loaded = useBlock(electrode)
   const showMarks = useStore((s) => s.showMarks && !s.hidden.has(electrode.id))
   const isReview = useStore((s) => s.mode === 'review')
@@ -58,7 +67,6 @@ function AlongElectrode({ electrode }: { electrode: Electrode }) {
   const selected = useStore((s) => s.contactNumber)
   const view = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const size = useSize(view)
   const [zoom, setZoom] = useState<Zoom>({ factor: 1, startMm: -Infinity })
   const [ctWindow, setCtWindow] = useState(CT_WINDOW)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -66,7 +74,7 @@ function AlongElectrode({ electrode }: { electrode: Electrode }) {
   useEffect(() => setDrag(null), [electrode.id])
 
   const layout = useMemo(
-    () => (loaded && size ? layOut(size, loaded.block, zoom) : null),
+    () => (loaded ? layOut(size, loaded.block, zoom) : null),
     [loaded, size, zoom],
   )
   const places = useMemo(() => {
@@ -336,19 +344,6 @@ function useBlock({ id, path }: Electrode): BlockData | null {
     }
   }, [id, pathKey])
   return loaded?.id === id ? loaded.data : null
-}
-
-function useSize(element: React.RefObject<HTMLElement | null>) {
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      setSize({ width, height })
-    })
-    observer.observe(element.current!)
-    return () => observer.disconnect()
-  }, [])
-  return size
 }
 
 function useDrawing(

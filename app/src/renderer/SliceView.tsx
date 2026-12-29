@@ -1,7 +1,7 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { SliceScene } from './nv'
 import { drawMarks } from './marks'
-import { clickSlice, getState, setState, useStore } from './store'
+import { clickSlice, getState, isPlane, setState, useStore } from './store'
 
 /** A press that moved further than this was a drag. */
 const CLICK_SLACK_PX = 3
@@ -12,7 +12,7 @@ export function SliceView() {
   const [scene, setScene] = useState<SliceScene | null>(null)
   const [loading, setLoading] = useState(true)
   const view = useStore((s) => s.view)
-  const isVisible = view !== 'along'
+  const isVisible = isPlane(view)
   const base = useStore((s) => s.case?.scans.find((scan) => scan.id === s.shownScan))
   const overlay = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const opacity = useStore((s) => s.overlayOpacity)
@@ -29,7 +29,7 @@ export function SliceView() {
   }, [])
 
   useEffect(() => {
-    if (view !== 'along') scene?.setPlane(view)
+    if (isPlane(view)) scene?.setPlane(view)
   }, [scene, view])
 
   useEffect(() => {

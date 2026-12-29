@@ -9,6 +9,7 @@ import type {
   ElectrodeList,
   EngineError,
   EngineEvent,
+  HeadSurface,
   JobEvent,
   JobStarted,
   Point,
@@ -17,7 +18,7 @@ import type { Plane } from './nv'
 import { distance } from './vector'
 
 export type Sheet = 'new-case' | 'keys'
-export type View = Plane | 'along'
+export type View = Plane | 'along' | '3d'
 export type Mode = 'browse' | 'add-electrode' | 'review'
 export type Labels = 'none' | 'electrodes' | 'contacts'
 
@@ -215,11 +216,21 @@ export function stepContact(step: 1 | -1): void {
   if (next) selectContact(next)
 }
 
+export function isPlane(view: View): view is Plane {
+  return view !== 'along' && view !== '3d'
+}
+
 /** Looking at another plane does not stop adding an electrode; it does end review. */
 export function showView(view: View): void {
-  const isStillAdding = state.mode === 'add-electrode' && view !== 'along'
+  const isStillAdding = state.mode === 'add-electrode' && isPlane(view)
   if (isStillAdding) setState({ view })
   else setState({ view, mode: 'browse', newTarget: null })
+}
+
+/** In review, the whole head takes the place of the strips, or gives it back. */
+export function showWholeHead(): void {
+  if (state.mode === 'review') setState({ view: state.view === '3d' ? 'along' : '3d' })
+  else showView('3d')
 }
 
 export function toggleReview(): void {
@@ -247,7 +258,7 @@ export function reviewAndGoOn(): void {
 }
 
 export function startAdding(): void {
-  const view = state.view === 'along' ? 'axial' : state.view
+  const view = isPlane(state.view) ? state.view : 'axial'
   setState({ mode: 'add-electrode', newTarget: null, view })
 }
 
@@ -283,8 +294,12 @@ function selectNearest(point: Point): void {
     .filter(({ mm }) => mm <= CLICK_REACH_MM)
   if (contacts.length === 0 || !state.showMarks) return
   const nearest = contacts.reduce((best, other) => (other.mm < best.mm ? other : best))
-  setState({ electrodeId: nearest.id })
-  selectContact(nearest.contact)
+  selectContactOf(nearest.id, nearest.contact)
+}
+
+export function selectContactOf(id: string, contact: Contact): void {
+  setState({ electrodeId: id })
+  selectContact(contact)
 }
 
 export function cycleLabels(): void {
@@ -355,6 +370,12 @@ export function shiftNumbers(delta: 1 | -1): Promise<void> {
     const shifted = () => (number === null ? null : number + delta)
     await editElectrode('electrode.shift_numbers', { id, delta }, shifted)
   })
+}
+
+/** The file of the head's surface, or null when the engine could not make it. */
+export async function makeHeadSurface(): Promise<string | null> {
+  const surface = await ask<HeadSurface>('head.surface')
+  return surface?.head ?? null
 }
 
 export interface BlockData {

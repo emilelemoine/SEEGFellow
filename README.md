@@ -33,8 +33,8 @@ uv run python scripts/make_demo_case.py ~/seeg-demo
 ```
 
 The brain regions of that case are in `~/seeg-demo-labels.nii.gz`. Load them with
-Settings, "Import a segmentation file...", then align the T1 with "Check alignment",
-"Run automatic". SynthSeg finds no brain in a synthetic head.
+Regions, "Import a segmentation file...", then align the T1 with Align, "Run automatic".
+SynthSeg finds no brain in a synthetic head.
 
 Press `?` in the app for all keys.
 

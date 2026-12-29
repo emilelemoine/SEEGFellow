@@ -47,9 +47,13 @@ test('imported regions name the contacts and give a brain once the T1 is aligned
   const hint = page.getByText('Brain surface appears when')
   await expect(hint).toBeVisible()
 
-  await page.getByRole('button', { name: 'Settings' }).click()
+  const regions = page.getByRole('button', { name: 'Regions' })
+  await expect(regions).toHaveClass(/todo/)
+  await regions.click()
   await page.getByRole('button', { name: 'Import a segmentation file...' }).click()
-  await page.getByRole('button', { name: 'Check alignment' }).click()
+  await expect(regions).not.toHaveClass(/todo/)
+  await expect(page.getByText('Align the T1 to see regions.')).toBeVisible()
+  await page.getByRole('button', { name: 'Align', exact: true }).click()
   await page.getByRole('button', { name: 'Run automatic' }).click()
 
   await expect(region).toHaveText(/^(left|right) cerebral/, { timeout: JOBS_TIMEOUT_MS })

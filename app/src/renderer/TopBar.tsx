@@ -2,8 +2,16 @@ import { AddScan } from './AddScan'
 import { CaseMenu } from './CaseMenu'
 import { GearMenu } from './GearMenu'
 import { OverlayControl } from './OverlayControl'
+import { RegionsMenu } from './RegionsMenu'
 import { ScanChip } from './ScanChip'
-import { showView, showWholeHead, toggleReview, useStore, type View } from './store'
+import {
+  showView,
+  showWholeHead,
+  toggleAligningT1,
+  toggleReview,
+  useStore,
+  type View,
+} from './store'
 
 const VIEWS: { key: string; view: View; title: string }[] = [
   { key: 'A', view: 'axial', title: 'Axial' },
@@ -57,11 +65,31 @@ export function TopBar() {
         </button>
       </div>
       <div className="top-group top-right">
+        <AlignButton />
+        <RegionsMenu />
         <button className="toggle" title="R" aria-pressed={isReview} onClick={toggleReview}>
           Review
         </button>
         <GearMenu />
       </div>
     </header>
+  )
+}
+
+/** Of the T1. Other scans have their own button beside their name. */
+function AlignButton() {
+  const isAligning = useStore((s) => s.mode === 'align' && s.alignScan === 't1')
+  const isAccepted = useStore((s) =>
+    s.case?.scans.some((scan) => scan.kind === 't1' && scan.alignment_checked),
+  )
+  return (
+    <button
+      className={isAccepted ? 'toggle' : 'toggle todo'}
+      title={isAccepted ? 'Align the T1 to the CT' : 'The alignment of the T1 is not accepted yet'}
+      aria-pressed={isAligning}
+      onClick={toggleAligningT1}
+    >
+      Align
+    </button>
   )
 }

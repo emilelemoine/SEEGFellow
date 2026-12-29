@@ -406,7 +406,7 @@ button:disabled {
   border: 1px dashed var(--selection);
 }
 
-.check-alignment {
+.toggle.todo:not([aria-pressed='true']) {
   color: var(--warning);
   white-space: nowrap;
 }
@@ -680,12 +680,7 @@ button:disabled {
   margin-left: auto;
 }
 
-.gear {
-  anchor-name: --gear;
-}
-
 .menu-right {
-  position-anchor: --gear;
   position-area: bottom span-left;
 }
 

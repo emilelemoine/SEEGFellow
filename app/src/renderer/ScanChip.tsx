@@ -28,9 +28,9 @@ export function ScanChip({ scan }: { scan: Scan }) {
       >
         <span className="chip-name">{scan.name}</span>
       </button>
-      {!scan.alignment_checked && (
+      {scan.kind === 'other' && !scan.alignment_checked && (
         <button
-          className="toggle check-alignment"
+          className="toggle todo"
           title={`The alignment of ${scan.name} is not accepted yet`}
           onClick={() => startAligning(scan.id)}
         >

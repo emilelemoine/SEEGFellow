@@ -6,12 +6,14 @@ import {
   refitElectrode,
   selectContact,
   selectedElectrode,
+  t1IsUnaligned,
   updateElectrode,
   useStore,
 } from './store'
 
 export function ElectrodeDetail() {
   const electrode = useStore(selectedElectrode)
+  const lacksAlignment = useStore((s) => Boolean(s.case?.segmentation) && t1IsUnaligned(s))
   if (!electrode) return null
   const { id, name, spacing_mm, count_hint, spacing_hint_mm, flags } = electrode
   const change = (values: ElectrodeChange) => void updateElectrode(id, values)
@@ -48,6 +50,7 @@ export function ElectrodeDetail() {
         reviewed mark is cleared.
       </p>
       <ContactTable electrode={electrode} />
+      {lacksAlignment && <p className="quiet">Align the T1 to see regions.</p>}
     </section>
   )
 }

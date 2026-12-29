@@ -280,6 +280,11 @@ export function leaveAligning(): void {
   if (state.mode === 'align') setState({ mode: 'browse', alignScan: null, overlayScan: null })
 }
 
+export function toggleAligningT1(): void {
+  if (state.mode === 'align' && state.alignScan === 't1') leaveAligning()
+  else startAligning('t1')
+}
+
 export function flickMovingScan(): void {
   setState({ overlayScan: state.overlayScan ? null : state.alignScan })
 }

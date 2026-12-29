@@ -5,7 +5,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from seegfellow.contacts import place_electrodes
+from seegfellow.case import CaseStore
+from seegfellow.compare import compare_case
+from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.edits import (
     add_contact,
     delete_contact,
@@ -15,9 +17,10 @@ from seegfellow.edits import (
     slide,
 )
 from seegfellow.model import Contact, Electrode, PlacementParams
-from seegfellow.phantom import SCENARIOS, make_phantom
+from seegfellow.phantom import SCENARIOS, make_phantom, make_phantom_case
 from seegfellow.shafts import Seed
 from seegfellow.spots import find_spots
+from seegfellow.volume import load_volume
 
 
 def electrode(numbers: list[int]) -> Electrode:
@@ -105,3 +108,18 @@ def test_shifted_numbers_survive_refit(measure):
 
     assert refitted.contacts[0].number == 2
     assert refitted.number_offset == 1
+
+
+def test_compare_reports_a_shift_by_one_as_renumbered(tmp_path):
+    make_phantom_case(tmp_path / "demo")
+    store = CaseStore.open(tmp_path / "demo")
+    ct = load_volume(store.folder / store.scan("ct").file, np.float32)
+    found = [replace(e, reviewed=True) for e in propose_electrodes(ct)[0]]
+    store.data.electrodes = [shift_numbers(found[0], 1), *found[1:]]
+    store.save()
+
+    comparison = compare_case(store.folder)
+
+    assert comparison.renumbered == 1
+    assert comparison.same_numbering == len(found) - 1
+    assert comparison.max_mm < 0.01

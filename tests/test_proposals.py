@@ -81,6 +81,17 @@ def test_electrode_with_a_shallow_tip_is_proposed():
     assert [len(electrode.contacts) for electrode in electrodes] == [across.n_contacts]
 
 
+def test_skull_around_the_lead_is_not_a_contact():
+    crossing_skull = PhantomElectrode(
+        (-5.0, 0.0, 0.0), (1.0, 0.1, 0.0), 7, bolt_mm=6.0, bolt_offset_mm=13.0, core_share=0.3
+    )
+    phantom = make_phantom([crossing_skull], head=True)
+
+    electrodes, _ = propose_electrodes(phantom.ct, PARAMS)
+
+    assert [len(electrode.contacts) for electrode in electrodes] == [7]
+
+
 def test_electrode_without_separate_contacts_is_kept_with_a_warning(tmp_path):
     fused = PhantomElectrode((-5.0, 0.0, 0.0), (1.0, 0.0, 0.0), 8, merged=tuple(range(1, 8)))
     phantom = make_phantom([fused], head=True)

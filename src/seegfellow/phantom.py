@@ -17,6 +17,8 @@ BONE_HU = 1000.0
 HEAD_SEMI_AXES_MM = np.array((24.0, 29.0, 22.0))
 SKULL_MM = 4.0
 INNER_BALLS = (((8.0, -5.0, 4.0), 6.0, 10.0), ((-10.0, 9.0, -6.0), 4.0, 70.0))  # centre, radius, HU
+CAP_DIAMETER_MM = 4.0
+CAP_OFFSET_MM = 4.0
 WIRE_DIAMETER_MM = 1.0
 WIRE_POINTS = 60
 SUBSAMPLES = 5  # per voxel edge, for the share of a voxel that is metal
@@ -37,6 +39,7 @@ class PhantomElectrode:
     bolt_mm: float = 0.0  # length of a thick rod past the last contact
     bolt_diameter_mm: float = 4.0
     bolt_offset_mm: float = 5.0  # from the last contact's centre to the rod
+    cap_mm: float = 0.0  # length of a separate, thicker piece past the bolt
     core_share: float = 0.0  # metal density of a core from contact 1 to the bolt, 1 = solid
 
     def arc_positions(self) -> np.ndarray:
@@ -147,6 +150,10 @@ def _draw_electrode(metal: np.ndarray, affine: np.ndarray, electrode: PhantomEle
     if electrode.bolt_mm > 0:
         ends = electrode.point(bolt_start), electrode.point(bolt_start + electrode.bolt_mm)
         _draw_rod(metal, affine, *ends, electrode.bolt_diameter_mm / 2)
+    if electrode.cap_mm > 0:
+        cap_start = bolt_start + electrode.bolt_mm + CAP_OFFSET_MM
+        ends = electrode.point(cap_start), electrode.point(cap_start + electrode.cap_mm)
+        _draw_rod(metal, affine, *ends, CAP_DIAMETER_MM / 2)
     if electrode.core_share > 0:
         ends = electrode.point(0.0), electrode.point(bolt_start)
         _draw_rod(metal, affine, *ends, radius, electrode.core_share)
@@ -204,6 +211,7 @@ SOLID_CORE = replace(
     bolt_mm=10.0,
     bolt_diameter_mm=2.4,
     bolt_offset_mm=9.0,
+    cap_mm=3.0,
 )
 BLOOMING = {"metal_hu": 60000.0, "blur_sigma_mm": 0.6}
 

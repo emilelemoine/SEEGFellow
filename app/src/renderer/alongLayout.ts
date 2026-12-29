@@ -39,6 +39,7 @@ export const TICK_PX = 16
 const TICK_BAND_PX = 36
 const MARGIN_PX = 16
 const NAME_PX = 24
+const STRIPS_SHARE = 0.5
 const COLUMN_SHARE = 0.36
 const MIN_COLUMN_PX = 300
 const MAX_COLUMN_PX = 520
@@ -71,8 +72,15 @@ export function overviewRect(size: Size): Rect {
   return columnOf(size).overview
 }
 
+/** Under the strips. */
+export function sliceRect(size: Size): Rect {
+  const top = size.height * STRIPS_SHARE
+  const width = overviewRect(size).left - MARGIN_PX
+  return { left: 0, top, width, height: size.height - top }
+}
+
 export function layOut(size: Size, block: Block, zoom: Zoom): AlongLayout {
-  const rowHeight = size.height / 2
+  const rowHeight = (size.height * STRIPS_SHARE) / 2
   const { overview, squares } = columnOf(size)
   const left = MARGIN_PX
   const width = overview.left - 2 * MARGIN_PX

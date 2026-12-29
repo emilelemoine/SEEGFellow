@@ -63,7 +63,7 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
   }
 
   return (
-    <div className="overview" style={rect}>
+    <div className={isVisible ? 'overview' : 'overview off'} style={rect}>
       <canvas
         ref={canvas}
         onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}

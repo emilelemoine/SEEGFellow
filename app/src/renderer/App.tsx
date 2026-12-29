@@ -1,13 +1,12 @@
 import { ElectrodeDetail } from './ElectrodeDetail'
 import { ElectrodeList } from './ElectrodeList'
-import { ElectrodeViews } from './ElectrodeViews'
 import { ErrorBar } from './ErrorBar'
 import { KeyHelp } from './KeyHelp'
 import { NewCase } from './NewCase'
-import { SliceView } from './SliceView'
 import { StatusBar } from './StatusBar'
 import { useStore } from './store'
 import { TopBar } from './TopBar'
+import { Views } from './Views'
 import { Welcome } from './Welcome'
 
 export function App() {
@@ -25,10 +24,7 @@ export function App() {
               <ElectrodeList />
               <ElectrodeDetail />
             </aside>
-            <div className="views">
-              <SliceView key={folder} />
-              <ElectrodeViews key={`electrodes ${folder}`} />
-            </div>
+            <Views key={folder} />
           </>
         )}
       </main>

@@ -1,19 +1,19 @@
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { AlignPanel } from './AlignPanel'
 import { SliceScene } from './nv'
+import type { Rect } from './alongLayout'
 import { drawMarks } from './marks'
 import { clickSlice, ctIsUnaligned, getState, isPlane, setState, useStore } from './store'
 
 /** A press that moved further than this was a drag. */
 const CLICK_SLACK_PX = 3
 
-export function SliceView() {
+export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const marks = useRef<HTMLCanvasElement>(null)
   const [scene, setScene] = useState<SliceScene | null>(null)
   const [loading, setLoading] = useState(true)
-  const view = useStore((s) => s.view)
-  const isVisible = isPlane(view)
+  const plane = useStore((s) => (isPlane(s.view) ? s.view : s.slicePlane))
   const base = useStore((s) => s.case?.scans.find((scan) => scan.id === s.shownScan))
   const over = useStore((s) => s.case?.scans.find((scan) => scan.id === s.overlayScan))
   const move = useStore((s) => s.unsentMove)
@@ -39,8 +39,8 @@ export function SliceView() {
   }, [])
 
   useEffect(() => {
-    if (isPlane(view)) scene?.setPlane(view)
-  }, [scene, view])
+    scene?.setPlane(plane)
+  }, [scene, plane])
 
   useEffect(() => setLoading(true), [scene, base?.file, over?.file])
 
@@ -67,6 +67,8 @@ export function SliceView() {
     useStore((s) => s.newTarget),
     useStore((s) => s.labels),
     useStore((s) => s.showMarks),
+    rect.width,
+    rect.height,
   ]
   useEffect(() => {
     if (scene) drawMarks(marks.current!, scene, getState())
@@ -86,7 +88,7 @@ export function SliceView() {
   }
 
   return (
-    <div className={isVisible ? 'slice-view' : 'slice-view off'}>
+    <div className={isVisible ? 'slice-view' : 'slice-view off'} style={rect}>
       <canvas
         ref={canvas}
         onMouseDown={({ clientX, clientY }) => (pressed.current = { x: clientX, y: clientY })}

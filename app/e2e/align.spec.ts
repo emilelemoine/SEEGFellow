@@ -22,7 +22,7 @@ test('the CT is aligned, moved by keys and accepted, and stays so', async ({ pag
   await page.locator('.case-name').click()
   await page.getByRole('button', { name: 'Close case' }).click()
   await page.getByRole('button', { name: 'Open case' }).click()
-  await expect(page.locator('.chip')).toHaveText(['T1', 'CT'])
+  await expect(page.locator('.chip:not(.add-scan)')).toHaveText(['T1', 'CT'])
   await expect(page.locator('.amber-dot')).toHaveCount(0)
   await page.keyboard.press('1')
   await expect(page.locator('.view-warning')).toHaveCount(0)

@@ -127,16 +127,21 @@ function leave(): void {
 }
 
 export const KEYS: Key[] = [
-  { show: 'A', does: 'Axial slice', match: letter('a'), run: () => showView('axial') },
+  {
+    show: 'A',
+    does: 'Axial slice; in review, of the slice under the strips',
+    match: letter('a'),
+    run: () => showView('axial'),
+  },
   {
     show: 'C',
-    does: 'Coronal slice',
+    does: 'Coronal slice; in review, of the slice under the strips',
     match: letter('c'),
     run: () => showView('coronal'),
   },
   {
     show: 'S',
-    does: 'Sagittal slice',
+    does: 'Sagittal slice; in review, of the slice under the strips',
     match: letter('s'),
     run: () => showView('sagittal'),
   },

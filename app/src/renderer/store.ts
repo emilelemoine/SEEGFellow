@@ -18,6 +18,7 @@ import type {
   Scan,
 } from '../shared/protocol'
 import { shifted, turned } from './align'
+import { fileName } from './files'
 import type { Plane } from './planes'
 import { distance } from './vector'
 
@@ -49,6 +50,8 @@ export interface NewCaseParams {
 export interface State {
   case: Case | null
   view: View
+  /** Of the slice beside an electrode seen along its path. */
+  slicePlane: Plane
   shownScan: string
   overlayScan: string | null
   overlayOpacity: number
@@ -86,6 +89,7 @@ const KEYS_STILL_MS = 300
 /** The view of a case that has just been opened. */
 const FRESH_VIEW = {
   view: 'axial',
+  slicePlane: 'axial',
   shownScan: 'ct',
   overlayScan: null,
   overlayOpacity: 0.5,
@@ -202,6 +206,25 @@ export function changeOverlayOpacity(step: number): void {
   setState({ overlayOpacity: Math.min(1, Math.max(0, state.overlayOpacity + step)) })
 }
 
+const NIFTI_ENDING = /\.nii(\.gz)?$/i
+
+export async function addScan(path: string): Promise<void> {
+  retries.set('add_scan', () => void addScan(path))
+  const name = fileName(path).replace(NIFTI_ENDING, '')
+  await ask<JobStarted>('scan.add', { path, name })
+}
+
+export async function removeScan(id: string): Promise<void> {
+  if (state.alignScan === id) leaveAligning()
+  await sendMove()
+  if (!(await ask('scan.remove', { scan_id: id })) || !state.case) return
+  setState({
+    case: { ...state.case, scans: state.case.scans.filter((scan) => scan.id !== id) },
+    shownScan: state.shownScan === id ? 'ct' : state.shownScan,
+    overlayScan: state.overlayScan === id ? null : state.overlayScan,
+  })
+}
+
 // Alignment
 
 export function movingScan({ case: opened, alignScan }: State): Scan | undefined {
@@ -221,8 +244,9 @@ export function startAligning(id: string): void {
   })
 }
 
+/** Back to the plain T1. The scan stays where it was put. */
 export function leaveAligning(): void {
-  if (state.mode === 'align') setState({ mode: 'browse', alignScan: null })
+  if (state.mode === 'align') setState({ mode: 'browse', alignScan: null, overlayScan: null })
 }
 
 export function flickMovingScan(): void {
@@ -338,11 +362,19 @@ export function isPlane(view: View): view is Plane {
   return view !== 'along' && view !== '3d'
 }
 
-/** Looking at another plane does not stop adding or aligning; it does end review. */
+/** Looking at another plane does not stop adding or aligning; in review it turns the slice. */
 export function showView(view: View): void {
+  if (state.mode === 'review' && isPlane(view)) {
+    setState({ slicePlane: view })
+    return
+  }
   const worksInSlices = state.mode === 'add-electrode' || state.mode === 'align'
-  if (worksInSlices && isPlane(view)) setState({ view })
-  else setState({ view, mode: 'browse', newTarget: null, alignScan: null })
+  if (worksInSlices && isPlane(view)) {
+    setState({ view })
+    return
+  }
+  leaveAligning()
+  setState({ view, mode: 'browse', newTarget: null })
 }
 
 /** In review, the whole head takes the place of the strips, or gives it back. */
@@ -600,6 +632,9 @@ export function handleEvent(event: EngineEvent): void {
     setElectrodes((event.result as ElectrodeList).electrodes)
   } else if (event.state === 'done' && event.name === 'align') {
     takePlacement(event.result as Placement)
+  } else if (event.state === 'done' && event.name === 'add_scan' && state.case) {
+    const scans = [...state.case.scans, event.result as Scan]
+    setState({ case: { ...state.case, scans } })
   }
 }
 

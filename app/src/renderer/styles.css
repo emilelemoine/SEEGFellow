@@ -382,6 +382,26 @@ button:disabled {
   border-color: var(--selection);
 }
 
+.chip-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-scan {
+  anchor-name: --add-scan;
+}
+
+.menu-add-scan {
+  position-anchor: --add-scan;
+}
+
+.menu-add-scan,
+.menu-scan {
+  position-area: bottom span-right;
+}
+
 .chip.overlay {
   border: 1px dashed var(--selection);
 }
@@ -670,18 +690,17 @@ button:disabled {
   min-width: 0;
 }
 
-.slice-view,
-.along-view,
-.electrode-views {
+.along-view {
   position: absolute;
   inset: 0;
 }
 
+.slice-view,
 .overview {
   position: absolute;
 }
 
-.electrode-views.off,
+.overview.off,
 .slice-view.off {
   visibility: hidden;
 }

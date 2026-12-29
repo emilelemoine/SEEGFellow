@@ -12,6 +12,9 @@ from seegfellow.model import PlacementParams
 from seegfellow.volume import Volume
 
 CROP_MARGIN_MM = 5.0
+HEAD_MIN_HU = -300.0
+DEPTH_GRID_MM = 2.0
+AIR_HU = -1024.0
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,22 @@ def find_spots(ct: Volume, params: PlacementParams) -> list[Spot]:
     voxels = centroids + [s.start for s in box]
     world = voxels @ ct.affine[:3, :3].T + ct.affine[:3, 3]
     return [Spot(p, float(h)) for p, h in zip(world, hu.max(axis=1), strict=True)]
+
+
+def head_depth(ct: Volume) -> Volume:
+    """Distance in mm from each place in the head to the head surface, 0 outside it."""
+    step = DEPTH_GRID_MM / ct.voxel_size()
+    shape = tuple(int(n) for n in np.floor((np.array(ct.data.shape) - 1) / step) + 1)
+    coarse = ndimage.affine_transform(
+        ct.data, step, output_shape=shape, output=np.float32, order=1, cval=AIR_HU
+    )
+    labels = np.zeros(shape, dtype=np.int32)
+    ndimage.label(coarse > HEAD_MIN_HU, output=labels)
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0  # the background
+    head = ndimage.binary_fill_holes(labels == sizes.argmax())
+    depth = ndimage.distance_transform_edt(head, sampling=DEPTH_GRID_MM)
+    return Volume(np.asarray(depth), ct.affine @ np.diag([*step, 1.0]))
 
 
 def _metal_box(metal: np.ndarray, margin: np.ndarray) -> tuple[slice, ...] | None:

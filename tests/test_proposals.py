@@ -1,0 +1,55 @@
+"""Electrodes are found without seeds, and shown along a straight line."""
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+from seegfellow.contacts import place_electrodes, propose_electrodes
+from seegfellow.model import PlacementParams
+from seegfellow.path import Path3D
+from seegfellow.phantom import SCENARIOS, Phantom, PhantomElectrode, make_phantom
+from seegfellow.shafts import Seed
+from seegfellow.spots import find_spots
+from seegfellow.straighten import straighten
+
+PARAMS = PlacementParams()
+
+
+def head_phantom() -> Phantom:
+    """The second and fourth electrodes face each other across the midline, nearly in line."""
+    electrodes = [
+        PhantomElectrode((5.0, -12.0, 2.0), (1.0, -0.1, 0.1), n_contacts=6, bolt_mm=8.0),
+        PhantomElectrode((5.0, 10.0, -3.0), (1.0, 0.1, 0.0), n_contacts=6, bolt_mm=8.0),
+        PhantomElectrode((-5.0, -9.0, 4.0), (-1.0, -0.2, 0.15), n_contacts=6, bolt_mm=8.0),
+        PhantomElectrode((-5.0, 12.0, -4.0), (-1.0, 0.15, -0.1), n_contacts=6, bolt_mm=8.0),
+    ]
+    return make_phantom(electrodes, head=True, wire=True)
+
+
+def test_each_phantom_electrode_is_proposed_once():
+    phantom = head_phantom()
+
+    electrodes, _ = propose_electrodes(phantom.ct, PARAMS)
+
+    assert len(electrodes) == len(phantom.truth)
+    found = np.array([electrode.contacts[0].position for electrode in electrodes])
+    true = np.array([truth[0] for truth in phantom.truth])
+    distances = np.linalg.norm(found[:, None] - true[None], axis=2)
+    assert distances[linear_sum_assignment(distances)].max() <= 1.0
+
+
+def test_straight_block_keeps_contacts_on_the_centre_line():
+    phantom = make_phantom(SCENARIOS["bent"].electrodes)
+    (truth,) = phantom.truth
+    seed = Seed(truth[0], truth[-1], "clicks")
+    (electrode,) = place_electrodes(phantom.ct, find_spots(phantom.ct, PARAMS), [seed], PARAMS)
+    path = Path3D(np.array(electrode.path))
+
+    block = straighten(phantom.ct, path, s_start_mm=-10.0, s_end_mm=path.length_mm + 10.0)
+
+    s, _ = path.project(truth)
+    offsets = truth - path.point(s)
+    across = np.stack([np.sum(offsets * axis, axis=1) for axis in path.frame(s)], axis=1)
+    assert np.abs(across).max() < 0.5
+    mm = np.column_stack((s - block.s0_mm, across + block.half_width_mm))
+    at_contacts = block.data[tuple(np.rint(mm / block.mm_per_px).astype(int).T)]
+    assert at_contacts.min() >= PARAMS.metal_hu

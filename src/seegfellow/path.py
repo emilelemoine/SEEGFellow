@@ -50,10 +50,10 @@ class Path3D:
         rows, best = np.arange(len(x)), np.argmin(squared, axis=1)
         return self._starts[best] + along[rows, best], np.sqrt(squared[rows, best])
 
-    def distance(self, x: np.ndarray) -> np.ndarray:
-        """Distance of each of (N, 3) points from the path itself, without its extensions."""
+    def distance(self, x: np.ndarray, past_entry_mm: float = 0.0) -> np.ndarray:
+        """Distance of (N, 3) points from the path, continued only `past_entry_mm` at its end."""
         s, across = self.project(x)
-        return np.hypot(across, s - np.clip(s, 0.0, self.length_mm))
+        return np.hypot(across, s - np.clip(s, 0.0, self.length_mm + past_entry_mm))
 
     def _segment(self, s: float | np.ndarray) -> np.ndarray:
         last = len(self._tangents) - 1

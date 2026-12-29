@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
@@ -23,8 +23,8 @@ from seegfellow.model import (
     Point,
 )
 from seegfellow.path import Path3D
-from seegfellow.shafts import Seed, resolve_shafts
-from seegfellow.spots import Spot
+from seegfellow.shafts import Seed, propose_seeds, resolve_shafts
+from seegfellow.spots import Spot, find_spots, head_depth
 from seegfellow.volume import Volume
 
 AIR_HU = -1024.0
@@ -34,6 +34,7 @@ BOLT_RADIUS_STEP_MM = 0.25
 BOLT_DIRECTIONS = 12  # even, so that every direction has an opposite one
 PATH_MARGIN_MM = 5.0  # path kept before contact 1, and past the last contact without a bolt
 PATH_STEP_MM = 1.0
+ROUNDING_MM = 1e-6
 MIN_CONTACTS = 4  # fewer than this is flagged
 MIN_GAPS_FOR_SPACING = 2
 SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
@@ -127,6 +128,24 @@ def number_contacts(
         spacing_mm=spacing,
         flags=sorted(flags),
     )
+
+
+def propose_electrodes(
+    ct: Volume,
+    params: PlacementParams = PlacementParams(),  # noqa: B008 - frozen
+    progress: Callable[[float, str], None] | None = None,
+) -> tuple[list[Electrode], list[Spot]]:
+    """Every electrode found in the CT with no seed given, and all metal spots."""
+    report = progress or (lambda fraction, message: None)
+    spots = find_spots(ct, params)
+    report(0.1, "Finding electrodes")
+    depth = head_depth(ct)
+    report(0.3, "Finding electrodes")
+    seeds = propose_seeds(spots, depth, params)
+    report(0.5, "Measuring contacts")
+    electrodes = place_electrodes(ct, spots, seeds, params)
+    report(1.0, "Electrodes found")
+    return [electrode for electrode in electrodes if electrode.contacts], spots
 
 
 def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:
@@ -239,7 +258,8 @@ def _electrode_path(
         return [_as_point(seed.target), _as_point(seed.entry)]
     start = numbering.s_mm[0] - PATH_MARGIN_MM
     end = numbering.s_mm[-1] + PATH_MARGIN_MM if bolt_start is None else bolt_start
-    steps = np.append(np.arange(start, end, PATH_STEP_MM), end)
+    steps = np.arange(start, end, PATH_STEP_MM)
+    steps = np.append(steps[steps < end - ROUNDING_MM], end)
     return [_as_point(p) for p in path.point(steps)]
 
 

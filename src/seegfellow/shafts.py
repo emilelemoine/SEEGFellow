@@ -7,14 +7,19 @@ from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
+from scipy.spatial import KDTree
 
 from seegfellow.model import PlacementParams
 from seegfellow.path import Path3D, fit_path
 from seegfellow.spots import Spot
+from seegfellow.volume import Volume
 
 MAX_ROUNDS = 10
 MIN_SPOTS_TO_FIT = 3
 NO_OWNER = -1
+MIN_PAIR_MM = 2.0
+CHAIN_RADIUS_MM = 1.0
+FACING_GAP_RATIO = 1.5  # times the median gap of a row
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,90 @@ def resolve_shafts(
     ]
 
 
+def propose_seeds(spots: list[Spot], depth: Volume, params: PlacementParams) -> list[Seed]:
+    """One seed per straight row of spots that reaches deep into the head."""
+    positions = _positions(spots)
+    depths = depth.sample(positions, fill=0.0)
+    taken = np.zeros(len(spots), dtype=bool)
+    seeds = []
+    for chain in _straight_chains(positions, depths, params):
+        if 2 * np.count_nonzero(taken[chain]) > len(chain):
+            continue
+        taken[chain] = True
+        ends = positions[[chain[0], chain[-1]]]
+        end_depths = depths[[chain[0], chain[-1]]]
+        if end_depths.max() >= params.min_tip_depth_mm:
+            deep = int(np.argmax(end_depths))
+            seeds.append(Seed(target=ends[deep], entry=ends[1 - deep], origin="auto"))
+    return seeds
+
+
+def unowned_spots(spots: list[Spot], paths: Sequence[Path3D], params: PlacementParams) -> list[int]:
+    """Indices of the spots that lie on no electrode."""
+    positions = _positions(spots)
+    unowned = np.ones(len(spots), dtype=bool)
+    for path in paths:
+        unowned &= path.distance(positions, params.entry_extension_mm) > params.unowned_radius_mm
+    return np.flatnonzero(unowned).tolist()
+
+
+def _straight_chains(
+    positions: np.ndarray, depths: np.ndarray, params: PlacementParams
+) -> list[np.ndarray]:
+    """Rows of spots on a line, each sorted along it; most spots first, then straightest."""
+    if len(positions) < params.min_chain_spots:
+        return []
+    tree = KDTree(positions)
+    pairs = tree.query_pairs(params.max_chain_gap_mm, output_type="ndarray")
+    chains: dict[bytes, tuple[int, float, np.ndarray]] = {}
+    for a, b in pairs:
+        direction = positions[b] - positions[a]
+        pair_mm = np.linalg.norm(direction)
+        if pair_mm < MIN_PAIR_MM:
+            continue
+        offsets = positions - positions[a]
+        along = offsets @ (direction / pair_mm)
+        across_squared = np.einsum("nc,nc->n", offsets, offsets) - along**2
+        members = np.flatnonzero(across_squared <= CHAIN_RADIUS_MM**2)
+        members = members[np.argsort(along[members])]
+        breaks = np.flatnonzero(np.diff(along[members]) > params.max_chain_gap_mm) + 1
+        row = next(run for run in np.split(members, breaks) if a in run)
+        chain = _one_side_of_midline(row, a, along, depths)
+        span = along[chain[-1]] - along[chain[0]]
+        if len(chain) < params.min_chain_spots or span < params.min_span_mm:
+            continue
+        key = np.sort(chain).tobytes()
+        spread = float(across_squared[chain].mean())
+        if key not in chains or spread < chains[key][1]:
+            chains[key] = (len(chain), spread, chain)
+    ranked = sorted(chains.values(), key=lambda entry: (-entry[0], entry[1]))
+    return [chain for _, _, chain in ranked]
+
+
+def _one_side_of_midline(
+    row: np.ndarray, member: int, along: np.ndarray, depths: np.ndarray
+) -> np.ndarray:
+    """The part of a row that holds `member`, when two electrodes face each other in it.
+
+    Such a row has its deepest spot beside its widest gap and gets shallower both ways.
+    """
+    if len(row) < MIN_SPOTS_TO_FIT:
+        return row
+    gaps = np.diff(along[row])
+    widest = int(np.argmax(gaps))
+    before, after = depths[row[: widest + 1]], depths[row[widest + 1 :]]
+    is_facing = (
+        gaps[widest] > FACING_GAP_RATIO * np.median(gaps)
+        and max(before[-1], after[0]) == depths[row].max()
+        and before[0] < before[-1]
+        and after[-1] < after[0]
+    )
+    if not is_facing:
+        return row
+    first, second = row[: widest + 1], row[widest + 1 :]
+    return first if member in first else second
+
+
 def _positions(spots: Sequence[Spot]) -> np.ndarray:
     return np.array([spot.position for spot in spots]).reshape(-1, 3)
 
@@ -80,7 +169,9 @@ def _nearest_path(
         in_reach = (s >= -params.tip_extension_mm) & (
             s <= path.length_mm + params.entry_extension_mm
         )
-        row[:] = np.where(in_reach & (across <= radius_mm), across, np.inf)
+        # Beyond an end, the distance is to the end itself, so that of two electrodes in line
+        # with each other each keeps its own spots.
+        row[:] = np.where(in_reach & (across <= radius_mm), path.distance(positions), np.inf)
     nearest = np.argmin(distances, axis=0)
     has_owner = np.isfinite(distances.min(axis=0))
     return np.where(has_owner, nearest, NO_OWNER)

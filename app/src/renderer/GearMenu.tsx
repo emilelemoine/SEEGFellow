@@ -1,4 +1,5 @@
 import { findElectrodes, findRegions, pickAndImportRegions } from './store'
+import { ViewSettings } from './ViewSettings'
 
 const MENU_ID = 'gear-menu'
 const ITEMS = [
@@ -14,6 +15,7 @@ export function GearMenu() {
         Settings
       </button>
       <div id={MENU_ID} popover="auto" className="menu menu-right">
+        <ViewSettings />
         {ITEMS.map(({ label, run }) => (
           <button
             key={label}

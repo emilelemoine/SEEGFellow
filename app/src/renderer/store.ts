@@ -75,8 +75,13 @@ export interface State {
   alignScan: string | null
   /** A move on the screen that the engine has not been told of yet. */
   unsentMove: { scanId: string; matrix: Matrix } | null
-  labels: Labels
   showMarks: boolean
+  labels: Labels
+  /** Of the contacts in 3D; 1 is the usual size. */
+  pointScale: number
+  /** Of the labels in 3D, in pixels. */
+  textSize: number
+  brainOpacity: number
   jobs: Job[]
   error: ShownError | null
   sheet: Sheet | null
@@ -108,13 +113,21 @@ const FRESH_VIEW = {
   newTarget: null,
   alignScan: null,
   unsentMove: null,
-  labels: 'none',
   showMarks: true,
+} satisfies Partial<State>
+
+/** Kept from case to case until the app is closed. */
+const VIEW_SETTINGS = {
+  labels: 'electrodes',
+  pointScale: 1,
+  textSize: 12,
+  brainOpacity: 0.35,
 } satisfies Partial<State>
 
 let state: State = {
   case: null,
   ...FRESH_VIEW,
+  ...VIEW_SETTINGS,
   jobs: [],
   error: null,
   sheet: null,

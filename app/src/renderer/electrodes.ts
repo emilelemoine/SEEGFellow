@@ -1,6 +1,7 @@
 /** Electrodes in words and colours. */
 
 import type { Contact, Electrode, Flag } from '../shared/protocol'
+import type { Labels } from './store'
 
 const PALETTE_SIZE = 12
 
@@ -39,6 +40,13 @@ export function countText({ contacts }: Electrode): string {
     .map(({ source, count }) => `${count} ${source}`)
   const total = `${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`
   return kinds.length > 0 ? `${total} (${kinds.join(', ')})` : total
+}
+
+/** What is written beside a contact in the slices and in 3D. */
+export function labelText(electrode: Electrode, contact: Contact, labels: Labels): string {
+  if (labels === 'contacts') return `${electrode.name}${contact.number}`
+  const isOutermost = contact === electrode.contacts.at(-1)
+  return labels === 'electrodes' && isOutermost ? electrode.name : ''
 }
 
 export const SOURCE_MARK: Record<Contact['source'], string> = {

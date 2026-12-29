@@ -1,9 +1,9 @@
 /** Every NiiVue call lives here. */
 
-import { DRAG_MODE, NVImage, Niivue, SLICE_TYPE } from '@niivue/niivue'
-import type { Point, Scan } from '../shared/protocol'
+import { DRAG_MODE, NVImage, NVMesh, Niivue, SLICE_TYPE } from '@niivue/niivue'
+import type { Matrix, Point, Scan, Surfaces } from '../shared/protocol'
 import { AXES, type Plane } from './planes'
-import { cross, distance, dot, multiply, subtract } from './vector'
+import { cross, distance, dot, multiply, subtract, transform } from './vector'
 
 export interface CanvasPosition {
   x: number
@@ -50,6 +50,7 @@ class OurNiivue extends Niivue {
 }
 
 const HEAD_COLOR = [215, 220, 230, 255]
+const BRAIN_COLOR = [225, 225, 225, 255]
 const HEAD_OPACITY = 0.45
 /** From the front left and a little above. */
 const FIRST_AZIMUTH = 215
@@ -62,9 +63,11 @@ export interface ScenePosition {
   y: number
 }
 
-/** One canvas that shows the head in 3D. */
+/** One canvas that shows the head, or the brain in it, in 3D. */
 export class HeadScene {
   private readonly nv: OurNiivue
+  private latestShow = 0
+  private brain: NVMesh[] = []
 
   constructor(onDrawn: () => void) {
     this.nv = new OurNiivue({
@@ -99,8 +102,48 @@ export class HeadScene {
   }
 
   async showHead(file: string): Promise<void> {
+    const request = ++this.latestShow
+    const head = await this.load(file, HEAD_COLOR, HEAD_OPACITY)
+    if (request !== this.latestShow) return
+    this.brain = []
+    this.replaceMeshes([head])
+  }
+
+  /** The two hemispheres, moved from the T1's own space to that of the CT. */
+  async showBrain({ lh, rh }: Surfaces, toCt: Matrix, opacity: number): Promise<void> {
+    const request = ++this.latestShow
+    const sides = await Promise.all([lh, rh].map((file) => this.load(file, BRAIN_COLOR, opacity)))
+    if (request !== this.latestShow) return
+    this.brain = sides.map((side) => this.moved(side, toCt))
+    this.replaceMeshes(this.brain)
+  }
+
+  setBrainOpacity(opacity: number): void {
+    for (const mesh of this.brain) mesh.opacity = opacity
+    if (this.brain.length > 0) this.nv.drawScene()
+  }
+
+  private load(file: string, color: number[], opacity: number): Promise<NVMesh> {
     const url = `case://case/${file}`
-    await this.nv.loadMeshes([{ url, rgba255: HEAD_COLOR, opacity: HEAD_OPACITY }])
+    return NVMesh.loadFromUrl({ url, gl: this.nv.gl, rgba255: color, opacity })
+  }
+
+  /** NiiVue measures a mesh only when it is made, so one that moves is made again. */
+  private moved(mesh: NVMesh, matrix: Matrix): NVMesh {
+    const { gl } = this.nv
+    const points = new Float32Array(mesh.pts.length)
+    for (let at = 0; at < points.length; at += 3) {
+      points.set(transform(matrix, mesh.pts.subarray(at, at + 3)), at)
+    }
+    const { tris, name, rgba255, opacity } = mesh
+    mesh.unloadMesh(gl)
+    return new NVMesh(points, tris!, name, rgba255, opacity, true, gl)
+  }
+
+  private replaceMeshes(meshes: NVMesh[]): void {
+    for (const old of [...this.nv.meshes]) this.nv.removeMesh(old)
+    for (const mesh of meshes) this.nv.addMesh(mesh)
+    this.nv.drawScene()
   }
 
   /** The lowest and highest corner of the head, once it is shown. */

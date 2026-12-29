@@ -689,6 +689,25 @@ button:disabled {
   position-area: bottom span-left;
 }
 
+.view-settings {
+  margin-bottom: 4px;
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 28px;
+}
+
+.menu .setting button {
+  display: inline-block;
+  width: auto;
+}
+
 .views {
   position: relative;
   flex: 1;

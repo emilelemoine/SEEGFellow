@@ -1,9 +1,9 @@
 /** What is drawn over a slice: the crosshair, the contacts near the slice and their labels. */
 
-import type { Contact, Electrode } from '../shared/protocol'
-import { electrodeColor } from './electrodes'
+import type { Electrode } from '../shared/protocol'
+import { electrodeColor, labelText } from './electrodes'
 import type { CanvasPosition, SliceScene } from './nv'
-import type { Labels, State } from './store'
+import type { State } from './store'
 
 /** NiiVue could clip contacts itself, but around a flat plane: a tilted scan's slice is not. */
 const SLICE_REACH_MM = 1.5
@@ -11,7 +11,7 @@ const RING_RADIUS_MM = 1.4
 const MIN_RING_RADIUS_PX = 5
 const LABEL_GAP_PX = 4
 const DASH = [3, 3]
-export const LABEL_FONT = '12px system-ui'
+export const LABEL_FONT = fontOf(12)
 
 const CROSSHAIR_GAP_PX = 12
 const CROSSHAIR_OPACITY = 0.7
@@ -25,6 +25,10 @@ export function startDrawing(canvas: HTMLCanvasElement): CanvasRenderingContext2
   const context = canvas.getContext('2d')!
   context.scale(ratio, ratio)
   return context
+}
+
+export function fontOf(sizePx: number): string {
+  return `${sizePx}px system-ui`
 }
 
 /** A colour from styles.css. */
@@ -66,12 +70,6 @@ function drawElectrode(
     const text = labelText(electrode, contact, labels)
     context.fillText(text, at.x + radius + LABEL_GAP_PX, at.y - radius)
   }
-}
-
-function labelText(electrode: Electrode, contact: Contact, labels: Labels): string {
-  if (labels === 'contacts') return `${electrode.name}${contact.number}`
-  const isOutermost = contact === electrode.contacts.at(-1)
-  return labels === 'electrodes' && isOutermost ? electrode.name || 'unnamed' : ''
 }
 
 function drawTarget(context: CanvasRenderingContext2D, { x, y }: CanvasPosition): void {

@@ -18,6 +18,11 @@ export function distance(a: Vector, b: Vector): number {
   return Math.hypot(...subtract(a, b))
 }
 
+export function transform(matrix: Matrix, point: Vector): Point {
+  const [x, y, z] = matrix.map((row) => dot(row, point) + row[3])
+  return [x, y, z]
+}
+
 export function multiply(a: Matrix, b: Matrix): Matrix {
   return a.map((row) =>
     row.map((_, column) => row.reduce((sum, value, k) => sum + value * b[k][column], 0)),

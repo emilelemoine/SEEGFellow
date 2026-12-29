@@ -1,8 +1,8 @@
 /** The electrodes, their names and the directions, drawn over the head. */
 
 import type { Contact, Electrode, Point } from '../shared/protocol'
-import { electrodeColor } from './electrodes'
-import { cssColor, LABEL_FONT, startDrawing } from './marks'
+import { electrodeColor, labelText } from './electrodes'
+import { cssColor, fontOf, LABEL_FONT, startDrawing } from './marks'
 import type { HeadScene, ScenePosition } from './nv'
 import type { State } from './store'
 
@@ -10,6 +10,7 @@ const CLICK_REACH_PX = 12
 const OTHERS_OPACITY = 0.6
 const LETTER_OPACITY = 0.8
 const LABEL_GAP_PX = 6
+const RADIUS_PX = { other: 2.5, inSelected: 4, selected: 5 }
 /** How far beside the head the letters are, as a share of its size. */
 const LETTER_GAP = 0.06
 
@@ -34,7 +35,7 @@ export function drawOverview(canvas: HTMLCanvasElement, scene: HeadScene, state:
   // The selected one last, so no other covers it.
   const inOrder = [...electrodes].sort((a, b) => Number(isSelected(a)) - Number(isSelected(b)))
   for (const electrode of inOrder) {
-    drawElectrode(context, scene, electrode, isSelected(electrode) ? state.contactNumber : 'other')
+    drawElectrode(context, scene, electrode, state)
   }
 }
 
@@ -64,15 +65,14 @@ function drawElectrode(
   context: CanvasRenderingContext2D,
   scene: HeadScene,
   electrode: Electrode,
-  selection: number | null | 'other',
+  { electrodeId, contactNumber, labels, pointScale, textSize }: State,
 ): void {
   const places = electrode.contacts.map((contact) => ({
-    number: contact.number,
+    contact,
     at: scene.toCanvas(contact.position),
   }))
-  const outermost = places.at(-1)
-  if (!outermost) return
-  const isSelected = selection !== 'other'
+  const isSelected = electrode.id === electrodeId
+  const radius = pointScale * (isSelected ? RADIUS_PX.inSelected : RADIUS_PX.other)
   const color = cssColor(electrodeColor(electrode))
   context.save()
   context.globalAlpha = isSelected ? 1 : OTHERS_OPACITY
@@ -82,13 +82,17 @@ function drawElectrode(
   context.beginPath()
   for (const { at } of places) context.lineTo(at.x, at.y)
   context.stroke()
-  for (const { at } of places) drawDot(context, at, isSelected ? 4 : 2.5)
-  context.fillText(electrode.name, outermost.at.x + LABEL_GAP_PX, outermost.at.y - LABEL_GAP_PX)
+  context.font = fontOf(textSize)
+  for (const { contact, at } of places) {
+    drawDot(context, at, radius)
+    const text = labelText(electrode, contact, labels)
+    context.fillText(text, at.x + LABEL_GAP_PX, at.y - LABEL_GAP_PX)
+  }
 
-  const selected = places.find(({ number }) => number === selection)
-  if (selected) {
+  const selected = places.find(({ contact }) => contact.number === contactNumber)
+  if (isSelected && selected) {
     context.fillStyle = cssColor('--text')
-    drawDot(context, selected.at, 5)
+    drawDot(context, selected.at, pointScale * RADIUS_PX.selected)
   }
   context.restore()
 }

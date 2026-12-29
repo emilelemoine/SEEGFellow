@@ -28,7 +28,10 @@ const ZOOM_PER_WHEEL_PX = 0.005
 const MIN_ZOOM = 1
 const MAX_ZOOM = 20
 
-/** NiiVue with its keys, wheel and double-click replaced by ours. */
+/**
+ * NiiVue with its keys, wheel and double-click replaced by ours.
+ * It ignores a `mouseEventConfig` given at the start; that goes through `setMouseEventConfig`.
+ */
 class OurNiivue extends Niivue {
   onDrawn = (): void => {}
   onWheel = (_: WheelEvent): void => {}
@@ -78,11 +81,11 @@ export class HeadScene {
       logLevel: 'error',
       loadingText: '',
       crosshairWidth: 0,
-      mouseEventConfig: {
-        leftButton: { primary: DRAG_MODE.crosshair },
-        rightButton: DRAG_MODE.none,
-        centerButton: DRAG_MODE.none,
-      },
+    })
+    this.nv.setMouseEventConfig({
+      leftButton: { primary: DRAG_MODE.crosshair },
+      rightButton: DRAG_MODE.none,
+      centerButton: DRAG_MODE.none,
     })
     this.nv.onDrawn = onDrawn
     this.nv.onWheel = ({ deltaY }) => {
@@ -208,11 +211,11 @@ export class SliceScene {
       isOrientationTextVisible: true,
       showAllOrientationMarkers: true,
       crosshairWidth: 0, // ours is drawn over the canvas: thin, with an open centre
-      mouseEventConfig: {
-        leftButton: { primary: DRAG_MODE.crosshair, withShift: DRAG_MODE.crosshair },
-        rightButton: DRAG_MODE.windowing,
-        centerButton: DRAG_MODE.pan,
-      },
+    })
+    this.nv.setMouseEventConfig({
+      leftButton: { primary: DRAG_MODE.crosshair, withShift: DRAG_MODE.pan },
+      rightButton: DRAG_MODE.windowing,
+      centerButton: DRAG_MODE.pan,
     })
     this.nv.onLocationChange = () => onMoved(this.position())
     this.nv.onDrawn = onDrawn

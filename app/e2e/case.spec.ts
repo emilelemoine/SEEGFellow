@@ -7,3 +7,31 @@ test('an opened case shows its two scans and a canvas', async ({ page }) => {
   await expect(page.getByText('Loading CT...')).toHaveCount(0)
   await expect(page.locator('.error-bar')).toHaveCount(0)
 })
+
+test('Shift+drag moves the image and leaves the crosshair where it is in the scan', async ({
+  page,
+}) => {
+  await expect(page.locator('.row')).toHaveCount(4, { timeout: 40_000 })
+  await page.locator('.row').first().click()
+  const position = page.locator('.position')
+  const place = (await position.textContent())!
+  const crosshairX = () =>
+    page.locator('.slice-view .marks').evaluate((canvas: HTMLCanvasElement) => {
+      const { width } = canvas
+      const top = canvas.getContext('2d')!.getImageData(0, 2, width, 1).data
+      return Array.from({ length: width }, (_, x) => x).find((x) => top[4 * x + 3] > 100)! / devicePixelRatio
+    })
+  const before = await crosshairX()
+
+  const box = (await page.locator('.slice-view').boundingBox())!
+  const [x, y] = [box.x + box.width / 3, box.y + box.height / 3]
+  await page.keyboard.down('Shift')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 80, y, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+
+  await expect.poll(async () => Math.round((await crosshairX()) - before)).toBe(80)
+  await expect(position).toHaveText(place)
+})

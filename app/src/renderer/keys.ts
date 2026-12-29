@@ -344,7 +344,7 @@ export const MOUSE = [
   { show: 'Ctrl/Cmd+wheel', does: 'Zoom' },
   { show: 'Click', does: 'Move the crosshair, and select a contact within 2 mm' },
   { show: 'Right-drag', does: 'Change window and level' },
-  { show: 'Middle-drag', does: 'Move the image' },
+  { show: 'Shift+drag, middle-drag', does: 'Move the image' },
   { show: 'Wheel, along view', does: 'Zoom along the electrode' },
   { show: 'Drag the head', does: 'Turn it; the wheel zooms' },
   { show: 'Click in the head', does: 'Select the electrode and contact there' },

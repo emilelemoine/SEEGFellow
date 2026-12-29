@@ -13,6 +13,7 @@ from itertools import groupby
 import nibabel as nib
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from seegfellow.jobs import JobRunner
 from seegfellow.path import Path3D
@@ -297,6 +298,92 @@ def test_block_frames_map_back_to_positions(case_folder, server, wire):
     )
     at_contacts = values[tuple(np.rint(in_mm / block["mm_per_px"]).astype(int).T)]
     assert (at_contacts > 2000).tolist() == [True, True, False, True, True, True]
+
+
+TURN = np.array(
+    [[0.8, -0.6, 0.0, 5.0], [0.6, 0.8, 0.0, -3.0], [0.0, 0.0, 1.0, 12.0], [0.0, 0.0, 0.0, 1.0]]
+)
+SHIFT = np.array(
+    [[1.0, 0.0, 0.0, -7.0], [0.0, 1.0, 0.0, 2.0], [0.0, 0.0, 1.0, 4.0], [0.0, 0.0, 0.0, 1.0]]
+)
+
+
+def through(matrix: np.ndarray, electrode: dict) -> np.ndarray:
+    return positions(electrode) @ matrix[:3, :3].T + matrix[:3, 3]
+
+
+def test_changing_the_ct_matrix_moves_electrodes_with_it(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    propose(server, wire)
+    turned = call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())["electrodes"]
+
+    shifted = call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())["electrodes"]
+
+    change = SHIFT @ np.linalg.inv(TURN)
+    for old, new in zip(turned, shifted, strict=True):
+        np.testing.assert_allclose(positions(new), through(change, old), atol=1e-6)
+    refitted = call(server, "electrode.refit", id=shifted[0]["id"], keep_manual=False)
+    np.testing.assert_allclose(positions(refitted), positions(shifted[0]), atol=0.2)
+
+
+def test_undo_after_a_matrix_change_stays_in_the_new_frame(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    before = propose(server, wire)
+    call(server, "electrode.slide", id=before[0]["id"], delta_mm=2.0)
+    call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())
+
+    undone = call(server, "undo")["electrodes"]
+
+    for old, new in zip(before, undone, strict=True):
+        np.testing.assert_allclose(positions(new), through(TURN, old), atol=1e-6)
+
+
+def test_align_result_is_discarded_if_the_scan_moved(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    job = call(server, "scan.align", scan_id="ct", from_current=False)["job"]
+    events_until(wire, job, "running")
+    call(server, "scan.set_matrix", scan_id="ct", to_t1=TURN.tolist())
+
+    failed = events_until(wire, job, "failed")[-1]
+
+    assert failed["error"]["code"] == "stale"
+    ct = call(server, "case.open", folder=str(case_folder))["scans"][1]
+    assert ct["to_t1"] == TURN.tolist()
+
+
+def test_added_scan_is_laid_on_the_t1_and_can_be_removed(case_folder, server, wire):
+    opened = call(server, "case.open", folder=str(case_folder))
+    t1 = nib.load(case_folder / "scans/t1.nii.gz")
+    elsewhere = case_folder.parent / "elsewhere.nii.gz"
+    nib.save(nib.Nifti1Image(np.asarray(t1.dataobj), SHIFT @ t1.affine), elsewhere)
+
+    job = call(server, "scan.add", path=str(elsewhere), name="Again")["job"]
+    added = events_until(wire, job, "done")[-1]["result"]
+
+    assert (added["id"], added["alignment"], added["alignment_checked"]) == ("s1", "auto", False)
+    np.testing.assert_allclose(added["to_t1"], np.linalg.inv(SHIFT), atol=0.1)
+    call(server, "scan.remove", scan_id="s1")
+    assert call(server, "case.open", folder=str(case_folder))["scans"] == opened["scans"]
+    assert sorted(f.name for f in (case_folder / "scans").iterdir()) == ["ct.nii.gz", "t1.nii.gz"]
+
+
+def test_t1_block_shows_the_t1_at_the_contacts(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    electrode = propose(server, wire)[0]
+    assert call(server, "electrode.block", id=electrode["id"])["t1"] is None
+    call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())
+
+    block = call(server, "electrode.block", id=electrode["id"])
+
+    values = np.fromfile(case_folder / block["t1"], "<i2").reshape(block["shape"])
+    middle = round(block["half_width_mm"] / block["mm_per_px"])
+    points = np.array([frame["p"] for frame in block["frames"]])
+    rows = np.rint(np.arange(len(points)) / block["mm_per_px"]).astype(int)
+    t1 = nib.load(case_folder / "scans/t1.nii.gz")
+    data = np.asarray(t1.dataobj, dtype=float)
+    voxels = nib.affines.apply_affine(np.linalg.inv(t1.affine), points)
+    expected = ndimage.map_coordinates(data, voxels.T, order=1) * 4000 / np.percentile(data, 99.5)
+    np.testing.assert_allclose(values[rows, middle, middle], expected, atol=1.0)
 
 
 def test_head_surface_surrounds_every_contact(case_folder, server, wire):

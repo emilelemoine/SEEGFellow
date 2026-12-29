@@ -13,9 +13,9 @@ import threading
 import traceback
 import uuid
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Literal, TextIO
 
 import numpy as np
 
@@ -35,6 +35,7 @@ from seegfellow.edits import (
 from seegfellow.jobs import JobError, JobRunner
 from seegfellow.model import Electrode, PlacementParams
 from seegfellow.path import Path3D
+from seegfellow.registration import register_rigid
 from seegfellow.scans import InvalidScan, check_ct, import_scan
 from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
@@ -52,6 +53,8 @@ HEAD_FILE = "derived/head.gii"
 HEAD_BLUR_VOXELS = 1.0
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
+T1_BRIGHT_PERCENTILE = 99.5  # shown at T1_BRIGHT in the block, whatever the scanner's scale
+T1_BRIGHT = 4000.0
 
 
 def claim_protocol_stream() -> TextIO:
@@ -67,6 +70,7 @@ class _OpenCase:
     store: CaseStore
     ct: Volume | None = None  # in T1 space, once it has been read
     spots: list[Spot] | None = None  # metal in the CT, in T1 space, once it has been looked for
+    t1: Volume | None = None  # scaled for the along-electrode view, once it has been read
 
 
 class Server:
@@ -85,6 +89,11 @@ class Server:
             "case.open": self._case_open,
             "case.close": self._case_close,
             "job.cancel": self._job_cancel,
+            "scan.add": self._scan_add,
+            "scan.align": self._scan_align,
+            "scan.set_matrix": self._scan_set_matrix,
+            "scan.accept_alignment": self._scan_accept_alignment,
+            "scan.remove": self._scan_remove,
             "electrodes.propose": self._electrodes_propose,
             "electrode.add": self._electrode_add,
             "electrode.update": self._electrode_update,
@@ -195,6 +204,87 @@ class Server:
         self.jobs.cancel(job)  # a job that has just ended is no error
         return {}
 
+    def _scan_add(self, path: str, name: str) -> dict:
+        store = self._case().store
+        partial = store.folder / "scans" / f".{uuid.uuid4().hex}.nii.gz"
+
+        def on_done(result: dict) -> dict:
+            scan = Scan.unaligned(f"s{store.data.next_scan}", name, "other")
+            scan.to_t1, scan.alignment = result["to_t1"], "auto"
+            store.data.next_scan += 1
+            partial.rename(store.folder / scan.file)
+            store.data.scans.append(scan)
+            store.save()
+            return asdict(scan)
+
+        job = self.jobs.submit(
+            "add_scan",
+            add_scan,
+            prepare=lambda: (Path(path), partial, store.folder / store.scan("t1").file),
+            on_done=on_done,
+            cleanup=lambda: partial.unlink(missing_ok=True),
+        )
+        return {"job": job}
+
+    def _scan_align(self, scan_id: str, from_current: bool) -> dict:
+        store = self._movable_scan(scan_id)[0]
+
+        def prepare() -> tuple:
+            scan = self._movable_scan(scan_id)[1]
+            t1 = store.folder / store.scan("t1").file
+            return t1, store.folder / scan.file, scan.to_t1, from_current
+
+        def on_done(result: dict) -> dict:
+            scan = self._movable_scan(scan_id)[1]
+            if scan.to_t1 != result["used"]:
+                raise JobError("stale", "The scan was moved while aligning. Run it again.")
+            return self._place_scan(scan, result["to_t1"], "auto")
+
+        return {"job": self.jobs.submit("align", align_scan, prepare, on_done)}
+
+    def _scan_set_matrix(self, scan_id: str, to_t1: list[list[float]]) -> dict:
+        return self._place_scan(self._movable_scan(scan_id)[1], to_t1, "manual")
+
+    def _scan_accept_alignment(self, scan_id: str) -> dict:
+        store, scan = self._movable_scan(scan_id)
+        scan.alignment_checked = True
+        store.save()
+        return asdict(scan)
+
+    def _scan_remove(self, scan_id: str) -> dict:
+        store, scan = self._movable_scan(scan_id)
+        if scan.kind == "ct":
+            raise JobError("bad_request", "The CT cannot be removed from a case.")
+        store.data.scans.remove(scan)
+        store.save()
+        (store.folder / scan.file).unlink(missing_ok=True)
+        return {}
+
+    def _movable_scan(self, scan_id: str) -> tuple[CaseStore, Scan]:
+        """A scan other than the T1, which every other scan is aligned to."""
+        store = self._case().store
+        scan = next((scan for scan in store.data.scans if scan.id == scan_id), None)
+        if scan is None:
+            raise JobError("not_found", "This scan is no longer in the case.")
+        if scan.kind == "t1":
+            raise JobError("bad_request", "The T1 stays where it is. Other scans move to it.")
+        return store, scan
+
+    def _place_scan(
+        self, scan: Scan, to_t1: list[list[float]], alignment: Literal["auto", "manual"]
+    ) -> dict:
+        """Give a scan its matrix. What was found in the CT moves with the CT."""
+        case = self._case()
+        change = np.array(to_t1) @ np.linalg.inv(scan.to_t1)
+        scan.to_t1, scan.alignment, scan.alignment_checked = to_t1, alignment, False
+        if scan.kind == "ct":
+            case.store.move_electrodes(change)
+            case.spots = case.spots and _moved_spots(case.spots, change)
+            case.ct = case.ct and case.ct.with_world(change)
+            self._refresh_regions()
+        case.store.save()
+        return {"scan": asdict(scan), **self._electrodes_json()}
+
     def _electrodes_propose(self) -> dict:
         def prepare() -> tuple:
             store = self._case().store
@@ -213,9 +303,7 @@ class Server:
         if not np.array_equal(used, current):
             change = current @ np.linalg.inv(used)
             proposals = [moved(electrode, change) for electrode in proposals]
-            spots = [
-                Spot(change[:3, :3] @ spot.position + change[:3, 3], spot.peak_hu) for spot in spots
-            ]
+            spots = _moved_spots(spots, change)
 
         kept = [e for e in data.electrodes if e.origin != "auto" or e.touched]
         new = [e for e in proposals if not any(_is_same_place(e, other) for other in kept)]
@@ -294,11 +382,12 @@ class Server:
         return self._save_restored()
 
     def _electrode_block(self, id: str) -> dict:
-        """Straighten the CT along the electrode into a new file, and delete its older ones."""
+        """Straighten the scans along the electrode into new files, and delete its older ones."""
         store = self._case().store
         path = Path3D(np.array(store.electrode(id).path))
         start, end = -BLOCK_MARGIN_MM, path.length_mm + BLOCK_MARGIN_MM
         block = straighten(self._ct(), path, start, end)
+        is_aligned = store.scan("ct").alignment != "identity"
 
         folder = store.folder / BLOCKS_FOLDER
         folder.mkdir(parents=True, exist_ok=True)
@@ -306,6 +395,10 @@ class Server:
         serial = max((int(file.stem.split("-")[1]) for file in older), default=0) + 1
         ct_file = f"{BLOCKS_FOLDER}/{id}-{serial}-ct.i16"
         block.data.astype("<i2").tofile(store.folder / ct_file)
+        t1_file = f"{BLOCKS_FOLDER}/{id}-{serial}-t1.i16" if is_aligned else None
+        if t1_file is not None:
+            t1_block = straighten(self._t1(), path, start, end, fill=0.0)
+            t1_block.data.astype("<i2").tofile(store.folder / t1_file)
         for file in older:
             file.unlink()
 
@@ -313,7 +406,7 @@ class Server:
         points, (u, v) = path.point(frame_s), path.frame(frame_s)
         return {
             "ct": ct_file,
-            "t1": None,  # there is none until the CT is aligned to the T1
+            "t1": t1_file,
             "shape": list(block.data.shape),
             "mm_per_px": block.mm_per_px,
             "s0_mm": block.s0_mm,
@@ -375,6 +468,14 @@ class Server:
             case.ct = volume.with_world(np.array(scan.to_t1))
         return case.ct
 
+    def _t1(self) -> Volume:
+        case = self._case()
+        if case.t1 is None:
+            t1 = load_volume(case.store.folder / case.store.scan("t1").file, np.float32)
+            bright = np.percentile(t1.data, T1_BRIGHT_PERCENTILE)
+            case.t1 = Volume(t1.data * (T1_BRIGHT / bright), t1.affine)
+        return case.t1
+
     def _refresh_regions(self) -> None:
         """Name the region of every contact. There is no segmentation to read them from yet."""
         for electrode in self._case().store.data.electrodes:
@@ -392,6 +493,10 @@ class Server:
 
     def _electrodes_json(self) -> dict:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
+
+
+def _moved_spots(spots: Sequence[Spot], matrix: np.ndarray) -> list[Spot]:
+    return [Spot(matrix[:3, :3] @ s.position + matrix[:3, 3], s.peak_hu) for s in spots]
 
 
 def _is_same_place(proposal: Electrode, other: Electrode) -> bool:
@@ -423,6 +528,28 @@ def import_case(
         store.data.scans.append(scan)
     store.save()
     return {}
+
+
+def add_scan(source: Path, dest: Path, t1: Path, progress: Callable[[float, str], None]) -> dict:
+    """Job: copy one more scan and align it to the T1."""
+    progress(0.0, "Importing the scan")
+    try:
+        import_scan(source, dest)
+    except InvalidScan as error:
+        raise JobError("invalid_scan", str(error)) from error
+    return {"to_t1": register_rigid(t1, dest, progress=progress).tolist()}
+
+
+def align_scan(
+    t1: Path,
+    scan: Path,
+    to_t1: list[list[float]],
+    from_current: bool,
+    progress: Callable[[float, str], None],
+) -> dict:
+    """Job: the matrix that lays the scan on the T1, with the one it had at the start."""
+    initial = np.array(to_t1) if from_current else None
+    return {"to_t1": register_rigid(t1, scan, initial, progress).tolist(), "used": to_t1}
 
 
 def find_electrodes(

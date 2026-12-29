@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import { test } from './app'
 
 const PROPOSALS_TIMEOUT_MS = 30_000
+const DRAG_PX = 12
 
 test('a contact dragged in review is marked as moved, and undo takes it back', async ({ page }) => {
   await expect(page.locator('.row')).toHaveCount(4, { timeout: PROPOSALS_TIMEOUT_MS })
@@ -12,11 +13,14 @@ test('a contact dragged in review is marked as moved, and undo takes it back', a
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
   await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(x + 12, y, { steps: 3 })
+  await page.mouse.move(x + DRAG_PX, y, { steps: 3 })
   await page.mouse.up()
 
   const marks = page.locator('.contacts td:last-child')
   await expect(marks).toHaveText(['', '', 'm', '', '', ''])
+  const moved = (await tick.boundingBox())!
+  expect(Math.abs(moved.x - box.x - DRAG_PX)).toBeLessThan(1)
+  expect(Math.abs(moved.y - box.y)).toBeLessThan(1)
 
   await page.keyboard.press('ControlOrMeta+z')
   await expect(marks).toHaveText(['', '', '', '', '', ''])

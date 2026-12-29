@@ -5,8 +5,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 import SimpleITK as sitk
+from scipy import ndimage
+from scipy.spatial.transform import Rotation
 
 from seegfellow.phantom import PhantomElectrode, make_phantom
+from seegfellow.registration import register_rigid
 from seegfellow.scans import MISSING_SLICES, InvalidScan, check_ct, import_scan
 from seegfellow.volume import Volume, save_volume
 
@@ -71,3 +74,22 @@ def test_dicom_series_with_a_missing_slice_is_refused(tmp_path):
     files[4].unlink()
     with pytest.raises(InvalidScan, match=MISSING_SLICES):
         import_scan(tmp_path / "series", tmp_path / "gap.nii.gz")
+
+
+def test_registration_recovers_a_known_move(tmp_path):
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    affine[:3, 3] = -63.0
+    noise = np.random.default_rng(0).standard_normal((64, 64, 64))
+    smooth = ndimage.gaussian_filter(noise, 4.0).astype(np.float32)
+    move = np.eye(4)
+    move[:3, :3] = Rotation.from_rotvec(np.radians(5.0) * np.array([0.6, 0.0, 0.8])).as_matrix()
+    move[:3, 3] = 6.0 * np.array([2.0, -1.0, 2.0]) / 3.0
+    save_volume(Volume(smooth, affine), tmp_path / "fixed.nii.gz")
+    save_volume(Volume(smooth, move @ affine), tmp_path / "moving.nii.gz")
+
+    found = register_rigid(tmp_path / "fixed.nii.gz", tmp_path / "moving.nii.gz")
+
+    directions = np.vstack([np.eye(3), -np.eye(3)])
+    points = np.column_stack([50.0 * directions, np.ones(6)])
+    error = points @ (found - np.linalg.inv(move)).T
+    assert np.linalg.norm(error[:, :3], axis=1).max() < 1.0

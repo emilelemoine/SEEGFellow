@@ -1,0 +1,107 @@
+"""Corrections by hand change what they should and nothing else."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from seegfellow.contacts import place_electrodes
+from seegfellow.edits import (
+    add_contact,
+    delete_contact,
+    merge_refit,
+    move_contact,
+    shift_numbers,
+    slide,
+)
+from seegfellow.model import Contact, Electrode, PlacementParams
+from seegfellow.phantom import SCENARIOS, make_phantom
+from seegfellow.shafts import Seed
+from seegfellow.spots import find_spots
+
+
+def electrode(numbers: list[int]) -> Electrode:
+    """Contact n lies at x = 4 n mm on a straight path, 0.3 mm to the side."""
+    return Electrode(
+        id="e1",
+        name="",
+        origin="clicks",
+        target=(0.0, 0.0, 0.0),
+        entry=(40.0, 0.0, 0.0),
+        path=[(float(x), 0.0, 0.0) for x in range(41)],
+        contacts=[Contact(n, (4.0 * n, 0.3, 0.0), "measured") for n in numbers],
+        spacing_mm=4.0,
+    )
+
+
+def numbers_by_x(e: Electrode) -> dict[float, int]:
+    return {contact.position[0]: contact.number for contact in e.contacts}
+
+
+@pytest.fixture(scope="module")
+def measure():
+    """Measures the `straight` phantom electrode afresh at each call."""
+    phantom = make_phantom(SCENARIOS["straight"].electrodes)
+    spots = find_spots(phantom.ct, PlacementParams())
+    seed = Seed(phantom.truth[0][0], phantom.truth[0][-1], "clicks")
+    return lambda: place_electrodes(phantom.ct, spots, [seed])[0]
+
+
+def test_delete_closes_the_numbering():
+    edited = delete_contact(electrode([1, 2, 3, 4]), 2)
+
+    assert numbers_by_x(edited) == {4.0: 1, 12.0: 2, 16.0: 3}
+
+
+def test_move_changes_one_contact_only():
+    before = electrode([1, 2, 3])
+
+    after = move_contact(before, 2, (8.5, 1.0, 0.0))
+
+    assert after.contacts[1] == Contact(2, (8.5, 1.0, 0.0), "manual")
+    assert replace(after, contacts=[]) == replace(before, contacts=[])
+    assert [after.contacts[0], after.contacts[2]] == [before.contacts[0], before.contacts[2]]
+
+
+def test_slide_keeps_distances_between_contacts(measure):
+    before = measure()
+
+    after = slide(before, 2.0)
+
+    old, new = (np.array([c.position for c in e.contacts]) for e in (before, after))
+    np.testing.assert_allclose(np.linalg.norm(new - old, axis=1), 2.0, atol=0.02)
+    np.testing.assert_allclose(
+        np.linalg.norm(np.diff(new, axis=0), axis=1),
+        np.linalg.norm(np.diff(old, axis=0), axis=1),
+        atol=0.02,
+    )
+
+
+def test_add_takes_a_free_number_before_shifting():
+    with_hole = electrode([1, 2, 3, 4, 6, 7])
+
+    filled = add_contact(with_hole, (20.0, 0.0, 0.0))
+    squeezed = add_contact(with_hole, (10.0, 0.0, 0.0))
+
+    assert numbers_by_x(filled) == {**numbers_by_x(with_hole), 20.0: 5}
+    assert numbers_by_x(squeezed) == {4.0: 1, 8.0: 2, 10.0: 3, 12.0: 4, 16.0: 5, 24.0: 7, 28.0: 8}
+
+
+def test_refit_keeps_a_hand_moved_contact(measure):
+    first = measure()
+    by_hand = tuple(np.add(first.contacts[2].position, (0.0, 0.0, 1.0)).tolist())
+
+    refitted = merge_refit(move_contact(first, 3, by_hand), measure(), keep_manual=True)
+
+    assert refitted.contacts[2] == Contact(3, by_hand, "manual")
+    assert [contact.source for contact in refitted.contacts].count("manual") == 1
+
+
+def test_shifted_numbers_survive_refit(measure):
+    shifted = shift_numbers(measure(), 1)
+
+    fresh = shift_numbers(measure(), shifted.number_offset)
+    refitted = merge_refit(shifted, fresh, keep_manual=True)
+
+    assert refitted.contacts[0].number == 2
+    assert refitted.number_offset == 1

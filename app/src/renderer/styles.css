@@ -335,3 +335,98 @@ button:disabled {
   gap: 8px;
   padding-top: 16px;
 }
+
+.key-help dl {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+}
+
+.key-help dt {
+  color: var(--quiet);
+}
+
+.key-help dd {
+  margin: 0;
+}
+
+/* Top bar */
+
+.top-group {
+  display: flex;
+  gap: 2px;
+}
+
+.toggle,
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+
+.toggle:hover:enabled,
+.chip:hover {
+  background: var(--line);
+}
+
+.toggle[aria-pressed='true'],
+.chip[aria-pressed='true'] {
+  color: var(--selection);
+  border-color: var(--selection);
+}
+
+.chip.overlay {
+  border: 1px dashed var(--selection);
+}
+
+.amber-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--warning);
+  border-radius: 50%;
+}
+
+/* Views */
+
+.slice-view {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.slice-view canvas {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+.view-note {
+  position: absolute;
+  right: 0;
+  bottom: 12px;
+  left: 0;
+  text-align: center;
+  pointer-events: none;
+}
+
+.position {
+  display: flex;
+  gap: 12px;
+}
+
+.position span {
+  min-width: 48px;
+}
+
+.slice-view .marks {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

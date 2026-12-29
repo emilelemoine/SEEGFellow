@@ -1,6 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type OpenDialogOptions } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  protocol,
+  type OpenDialogOptions,
+} from 'electron'
 import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { Case, EngineError, EngineEvent } from '../shared/protocol'
 import { EngineClient } from './engine'
 import { RecentCases } from './recent'
@@ -8,6 +18,24 @@ import { RecentCases } from './recent'
 const WINDOW = { width: 1400, height: 900, minWidth: 1100, minHeight: 700 }
 
 let engine: EngineClient
+let caseFolder: string | null = null
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'case', privileges: { standard: true, supportFetchAPI: true, corsEnabled: true } },
+])
+
+/** Serves the files inside the open case folder, and nothing else. */
+async function serveCaseFile(request: Request): Promise<Response> {
+  if (!caseFolder) return new Response(null, { status: 404 })
+  const path = decodeURIComponent(new URL(request.url).pathname).slice(1)
+  const file = resolve(caseFolder, path)
+  const inside = relative(caseFolder, file)
+  if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
+    return new Response(null, { status: 403 })
+  }
+  const { body, status } = await net.fetch(pathToFileURL(file).toString())
+  return new Response(body, { status, headers: { 'Access-Control-Allow-Origin': '*' } })
+}
 
 function startEngine(): EngineClient {
   if (app.isPackaged) {
@@ -54,13 +82,19 @@ async function pick(options: OpenDialogOptions): Promise<string | null> {
   return filePaths[0] ?? null
 }
 
+function opens(opened: Case, recent: RecentCases): void {
+  caseFolder = opened.folder
+  recent.add(opened.folder)
+}
+
 /** Sends a request to the engine and notes which case it opened or could not find. */
 async function request(method: string, params: unknown, recent: RecentCases): Promise<unknown> {
+  if (method === 'case.close') caseFolder = null
   if (method !== 'case.open') return engine.request(method, params)
   const { folder } = params as { folder: string }
   try {
     const opened = await engine.request<Case>(method, params)
-    recent.add(opened.folder)
+    opens(opened, recent)
     return opened
   } catch (error) {
     if (!existsSync(folder)) recent.remove(folder)
@@ -70,10 +104,11 @@ async function request(method: string, params: unknown, recent: RecentCases): Pr
 
 app.whenReady().then(() => {
   const recent = new RecentCases(join(app.getPath('userData'), 'recent-cases.json'))
+  protocol.handle('case', serveCaseFile)
   engine = startEngine()
   engine.onEvent((event: EngineEvent) => {
     if (event.event === 'job' && event.name === 'create' && event.state === 'done') {
-      recent.add((event.result as Case).folder)
+      opens(event.result as Case, recent)
     }
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send('engine-event', event)

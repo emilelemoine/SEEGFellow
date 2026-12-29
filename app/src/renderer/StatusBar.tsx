@@ -3,8 +3,22 @@ import { cancelJob, useStore } from './store'
 export function StatusBar() {
   return (
     <footer className="status-bar">
+      <Position />
       <JobStatus />
     </footer>
+  )
+}
+
+function Position() {
+  const crosshair = useStore((s) => s.crosshair)
+  if (!crosshair) return null
+  const [right, anterior, superior] = crosshair.map((mm) => mm.toFixed(1))
+  return (
+    <span className="position">
+      <span>R {right}</span>
+      <span>A {anterior}</span>
+      <span>S {superior}</span>
+    </span>
   )
 }
 

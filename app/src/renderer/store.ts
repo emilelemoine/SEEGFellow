@@ -1,9 +1,18 @@
 /** The one store: what is open, selected, shown and running, and every action on it. */
 
 import { useSyncExternalStore } from 'react'
-import type { Case, EngineError, EngineEvent, JobEvent, JobStarted } from '../shared/protocol'
+import type {
+  Case,
+  EngineError,
+  EngineEvent,
+  JobEvent,
+  JobStarted,
+  Point,
+} from '../shared/protocol'
+import type { Plane } from './nv'
 
-export type Sheet = 'new-case'
+export type Sheet = 'new-case' | 'keys'
+export type View = Plane
 
 export interface Job {
   id: string
@@ -26,6 +35,11 @@ export interface NewCaseParams {
 
 interface State {
   case: Case | null
+  view: View
+  shownScan: string
+  overlayScan: string | null
+  overlayOpacity: number
+  crosshair: Point | null
   jobs: Job[]
   error: ShownError | null
   sheet: Sheet | null
@@ -33,8 +47,18 @@ interface State {
   createError: EngineError | null
 }
 
+/** The view of a case that has just been opened. */
+const FRESH_VIEW = {
+  view: 'axial',
+  shownScan: 'ct',
+  overlayScan: null,
+  overlayOpacity: 0.5,
+  crosshair: null,
+} satisfies Partial<State>
+
 let state: State = {
   case: null,
+  ...FRESH_VIEW,
   jobs: [],
   error: null,
   sheet: null,
@@ -76,7 +100,7 @@ async function ask<T>(method: string, params?: unknown): Promise<T | null> {
 // Cases
 
 function showCase(opened: Case): void {
-  setState({ case: opened, sheet: null, error: null, createError: null })
+  setState({ ...FRESH_VIEW, case: opened, sheet: null, error: null, createError: null })
 }
 
 export async function createCase(params: NewCaseParams): Promise<void> {
@@ -101,6 +125,22 @@ export async function pickAndOpenCase(): Promise<void> {
 
 export async function closeCase(): Promise<void> {
   if (await ask('case.close')) setState({ case: null, error: null })
+}
+
+// Scans
+
+export function showScan(id: string): void {
+  const overlayScan = state.overlayScan === id ? null : state.overlayScan
+  setState({ shownScan: id, overlayScan })
+}
+
+export function toggleOverlay(id: string): void {
+  if (id === state.shownScan) return
+  setState({ overlayScan: state.overlayScan === id ? null : id })
+}
+
+export function changeOverlayOpacity(step: number): void {
+  setState({ overlayOpacity: Math.min(1, Math.max(0, state.overlayOpacity + step)) })
 }
 
 // Jobs

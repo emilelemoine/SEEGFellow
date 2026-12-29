@@ -406,11 +406,13 @@ button:disabled {
   border: 1px dashed var(--selection);
 }
 
-.amber-dot {
-  width: 6px;
-  height: 6px;
-  background: var(--warning);
-  border-radius: 50%;
+.check-alignment {
+  color: var(--warning);
+  white-space: nowrap;
+}
+
+.overlay-opacity {
+  width: 90px;
 }
 
 /* Views */
@@ -470,6 +472,9 @@ button:disabled {
 
 .view-warning {
   left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   color: var(--warning);
   white-space: nowrap;
   border-color: var(--warning);

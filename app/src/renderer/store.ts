@@ -16,6 +16,7 @@ import type {
   Placement,
   Point,
   Scan,
+  WideBlock,
 } from '../shared/protocol'
 import { shifted, turned } from './align'
 import { fileName } from './files'
@@ -200,6 +201,18 @@ export function toggleOverlay(id: string): void {
   if (id === state.shownScan) return
   leaveAligning()
   setState({ overlayScan: state.overlayScan === id ? null : id })
+}
+
+/** Lays the CT over the T1, or over the other scan that is shown; again takes it off. */
+export function toggleCtOverlay(): void {
+  const isOn = state.overlayScan !== null
+  leaveAligning()
+  if (isOn) {
+    setState({ overlayScan: null })
+    return
+  }
+  const shownScan = state.shownScan === 'ct' ? 't1' : state.shownScan
+  setState({ shownScan, overlayScan: 'ct' })
 }
 
 export function changeOverlayOpacity(step: number): void {
@@ -539,7 +552,7 @@ export async function makeHeadSurface(): Promise<string | null> {
 export interface BlockData {
   block: Block
   ct: Int16Array
-  t1: Int16Array | null
+  wide: { block: WideBlock; t1: Int16Array; ct: Int16Array } | null
 }
 
 /** Null when it could not be read, or is no longer wanted: a newer block replaces its files. */
@@ -554,8 +567,11 @@ export async function loadBlock(
     return new Int16Array(await response.arrayBuffer())
   }
   try {
-    const [ct, t1] = await Promise.all([read(block.ct), block.t1 ? read(block.t1) : null])
-    return { block, ct, t1 }
+    const { wide } = block
+    const ct = await read(block.ct)
+    if (!wide) return { block, ct, wide: null }
+    const [wideT1, wideCt] = await Promise.all([read(wide.t1), read(wide.ct)])
+    return { block, ct, wide: { block: wide, t1: wideT1, ct: wideCt } }
   } catch {
     if (isWanted()) {
       setState({ error: { message: 'The view along the electrode could not be read.', retry: null } })

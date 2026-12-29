@@ -1,5 +1,5 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react'
-import type { Block, Contact, Electrode } from '../shared/protocol'
+import type { Block, Contact, Electrode, Point } from '../shared/protocol'
 import {
   type AlongLayout,
   contains,
@@ -18,6 +18,7 @@ import {
   stripOf,
   toBlock,
   toGrey,
+  toTint,
   toWorld,
 } from './block'
 import { startDrawing } from './marks'
@@ -41,6 +42,9 @@ type Drag =
 const CT_WINDOW: GreyWindow = { low: 0, high: 3071 }
 /** The engine scales the T1 to this range. */
 const T1_WINDOW: GreyWindow = { low: 0, high: 4000 }
+/** A colour, because grey metal does not show on white matter. */
+const CT_OVER_T1_COLOR: Point = [255, 110, 40]
+const CT_OVER_T1_OPACITY = 0.6
 const WINDOW_HU_PER_PX = 5
 const MIN_WINDOW_HU = 50
 const ZOOM_PER_WHEEL_PX = 0.005
@@ -233,7 +237,7 @@ function AlongElectrode({ electrode, size }: { electrode: Electrode; size: Size 
             )}
         </g>
         <SquareFrame rect={layout.ctSquare} name="CT across the path" />
-        <SquareFrame rect={layout.t1Square} name={loaded.t1 ? 'T1 across the path' : 'T1: align the CT first'} />
+        <SquareFrame rect={layout.t1Square} name={loaded.wide ? 'T1 and CT, wider' : 'T1: align the CT first'} />
         {showMarks && current && (
           <CrossMark rect={layout.ctSquare} at={current.at} halfMm={block.half_width_mm} />
         )}
@@ -363,7 +367,7 @@ function useDrawing(
   useEffect(() => {
     if (!loaded || !layout || !strips) return
     const context = startDrawing(canvas.current!)
-    const { block, ct, t1 } = loaded
+    const { block, ct, wide } = loaded
     strips.forEach((plane, i) => {
       const { left, top, width, height } = layout.strips[i]
       const start = layout.xOf(block.s0_mm - block.mm_per_px / 2)
@@ -376,23 +380,26 @@ function useDrawing(
       context.restore()
     })
     if (selectedS === undefined) return
-    drawSquare(context, crossSection(ct, block, selectedS), ctWindow, layout.ctSquare)
-    if (t1) drawSquare(context, crossSection(t1, block, selectedS), T1_WINDOW, layout.t1Square)
+    const drawSquare = (image: OffscreenCanvas, { left, top, width, height }: Rect) =>
+      context.drawImage(image, left, top, width, height)
+    drawSquare(picture(crossSection(ct, block, selectedS), ctWindow), layout.ctSquare)
+    if (!wide) return
+    drawSquare(picture(crossSection(wide.t1, wide.block, selectedS), T1_WINDOW), layout.t1Square)
+    const wideCt = crossSection(wide.ct, wide.block, selectedS)
+    const tint = toTint(wideCt, CT_WINDOW, CT_OVER_T1_COLOR, CT_OVER_T1_OPACITY)
+    drawSquare(toCanvas(wideCt, tint), layout.t1Square)
   }, [loaded, layout, strips, ctWindow, selectedS])
 }
 
-function drawSquare(
-  context: CanvasRenderingContext2D,
-  plane: Plane2D,
-  grey: GreyWindow,
-  { left, top, width, height }: Rect,
-): void {
-  context.drawImage(picture(plane, grey), left, top, width, height)
+function picture(plane: Plane2D, grey: GreyWindow): OffscreenCanvas {
+  return toCanvas(plane, toGrey(plane, grey))
 }
 
-function picture(plane: Plane2D, grey: GreyWindow): OffscreenCanvas {
-  const canvas = new OffscreenCanvas(plane.width, plane.height)
-  const pixels = new ImageData(toGrey(plane, grey), plane.width, plane.height)
-  canvas.getContext('2d')!.putImageData(pixels, 0, 0)
+function toCanvas(
+  { width, height }: Plane2D,
+  pixels: Uint8ClampedArray<ArrayBuffer>,
+): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(width, height)
+  canvas.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0)
   return canvas
 }

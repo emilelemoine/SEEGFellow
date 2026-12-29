@@ -66,9 +66,20 @@ export interface Frame {
 }
 
 /** A scan resampled along an electrode; the files hold int16 values of `shape`, C order. */
+/** The T1 and the CT further out from the path, and coarser. */
+export interface WideBlock {
+  t1: string
+  ct: string
+  shape: [number, number, number]
+  mm_per_px: number
+  s0_mm: number
+  half_width_mm: number
+}
+
 export interface Block {
   ct: string
-  t1: string | null
+  /** Null until the CT and the T1 are aligned. */
+  wide: WideBlock | null
   shape: [number, number, number]
   mm_per_px: number
   s0_mm: number

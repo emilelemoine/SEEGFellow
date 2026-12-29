@@ -16,10 +16,6 @@ export function ScanChip({ scan }: { scan: Scan }) {
     if (event.buttons === 0) open()
     else window.addEventListener('pointerup', () => setTimeout(open), { once: true })
   }
-  const checkAlignment = (event: MouseEvent) => {
-    event.stopPropagation()
-    startAligning(scan.id)
-  }
   return (
     <>
       <button
@@ -31,10 +27,16 @@ export function ScanChip({ scan }: { scan: Scan }) {
         onContextMenu={scan.kind === 't1' ? undefined : openMenu}
       >
         <span className="chip-name">{scan.name}</span>
-        {!scan.alignment_checked && (
-          <span className="amber-dot" title="Alignment not accepted" onClick={checkAlignment} />
-        )}
       </button>
+      {!scan.alignment_checked && (
+        <button
+          className="toggle check-alignment"
+          title={`The alignment of ${scan.name} is not accepted yet`}
+          onClick={() => startAligning(scan.id)}
+        >
+          Check alignment
+        </button>
+      )}
       {scan.kind !== 't1' && (
         <div
           ref={menu}

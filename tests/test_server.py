@@ -396,23 +396,30 @@ def test_added_scan_is_laid_on_the_t1_and_can_be_removed(case_folder, server, wi
     assert sorted(f.name for f in (case_folder / "scans").iterdir()) == ["ct.nii.gz", "t1.nii.gz"]
 
 
-def test_t1_block_shows_the_t1_at_the_contacts(case_folder, server, wire):
+def test_wide_block_shows_the_t1_and_the_ct_at_the_contacts(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     electrode = propose(server, wire)[0]
-    assert call(server, "electrode.block", id=electrode["id"])["t1"] is None
+    assert call(server, "electrode.block", id=electrode["id"])["wide"] is None
     call(server, "scan.set_matrix", scan_id="ct", to_t1=SHIFT.tolist())
 
     block = call(server, "electrode.block", id=electrode["id"])
 
-    values = np.fromfile(case_folder / block["t1"], "<i2").reshape(block["shape"])
-    middle = round(block["half_width_mm"] / block["mm_per_px"])
+    wide = block["wide"]
+    values = np.fromfile(case_folder / wide["t1"], "<i2").reshape(wide["shape"])
+    middle = round(wide["half_width_mm"] / wide["mm_per_px"])
     points = np.array([frame["p"] for frame in block["frames"]])
-    rows = np.rint(np.arange(len(points)) / block["mm_per_px"]).astype(int)
+    rows = np.rint(np.arange(len(points)) / wide["mm_per_px"]).astype(int)
     t1 = nib.load(case_folder / "scans/t1.nii.gz")
     data = np.asarray(t1.dataobj, dtype=float)
     voxels = nib.affines.apply_affine(np.linalg.inv(t1.affine), points)
     expected = ndimage.map_coordinates(data, voxels.T, order=1) * 4000 / np.percentile(data, 99.5)
     np.testing.assert_allclose(values[rows, middle, middle], expected, atol=1.0)
+
+    moved = call(server, "case.open", folder=str(case_folder))["electrodes"][0]
+    s, _ = Path3D(np.array(moved["path"])).project(positions(moved))
+    at_contacts = np.rint((s - wide["s0_mm"]) / wide["mm_per_px"]).astype(int)
+    ct_values = np.fromfile(case_folder / wide["ct"], "<i2").reshape(wide["shape"])
+    assert (ct_values[at_contacts, middle, middle] > 2000).all()
 
 
 def test_imported_regions_name_contacts_once_the_ct_is_aligned(case_folder, server, wire):

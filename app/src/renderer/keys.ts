@@ -24,6 +24,7 @@ import {
   stepElectrode,
   stopAdding,
   toggleMarks,
+  toggleCtOverlay,
   toggleOverlay,
   toggleReview,
   turnScan,
@@ -163,6 +164,12 @@ export const KEYS: Key[] = [
     does: 'Show scan n / lay scan n over it',
     match: (event) => isPlain(event) && digit(event) !== undefined,
     run: pickScan,
+  },
+  {
+    show: 'O',
+    does: 'Lay the CT over the T1, on or off',
+    match: letter('o'),
+    run: toggleCtOverlay,
   },
   {
     show: ',',

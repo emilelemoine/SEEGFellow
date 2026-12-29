@@ -40,7 +40,7 @@ from seegfellow.registration import register_rigid
 from seegfellow.scans import InvalidScan, check_ct, import_scan
 from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
-from seegfellow.straighten import straighten
+from seegfellow.straighten import StraightBlock, straighten
 from seegfellow.surface import save_surface, surface_of
 from seegfellow.synthseg import require_models, segment, usable_threads
 from seegfellow.volume import Volume, load_volume, save_volume
@@ -59,6 +59,8 @@ SYNTHSEG_FOLDER = "synthseg"  # in the models folder
 NO_MODELS = "Brain region models are not installed in this copy of the app."
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
+WIDE_HALF_WIDTH_MM = 16.0  # enough of the T1 to tell the gyri around a contact
+WIDE_MM_PER_PX = 0.5
 T1_BRIGHT_PERCENTILE = 99.5  # shown at T1_BRIGHT in the block, whatever the scanner's scale
 T1_BRIGHT = 4000.0
 
@@ -424,12 +426,26 @@ class Server:
         folder.mkdir(parents=True, exist_ok=True)
         older = list(folder.glob(f"{id}-*.i16"))
         serial = max((int(file.stem.split("-")[1]) for file in older), default=0) + 1
-        ct_file = f"{BLOCKS_FOLDER}/{id}-{serial}-ct.i16"
-        block.data.astype("<i2").tofile(store.folder / ct_file)
-        t1_file = f"{BLOCKS_FOLDER}/{id}-{serial}-t1.i16" if is_aligned else None
-        if t1_file is not None:
-            t1_block = straighten(self._t1(), path, start, end, fill=0.0)
-            t1_block.data.astype("<i2").tofile(store.folder / t1_file)
+
+        def write(name: str, straightened: StraightBlock) -> str:
+            file = f"{BLOCKS_FOLDER}/{id}-{serial}-{name}.i16"
+            straightened.data.astype("<i2").tofile(store.folder / file)
+            return file
+
+        ct_file = write("ct", block)
+        wide = None
+        if is_aligned:
+            size = {"half_width_mm": WIDE_HALF_WIDTH_MM, "mm_per_px": WIDE_MM_PER_PX}
+            wide_t1 = straighten(self._t1(), path, start, end, fill=0.0, **size)
+            wide_ct = straighten(self._ct(), path, start, end, **size)
+            wide = {
+                "t1": write("wide-t1", wide_t1),
+                "ct": write("wide-ct", wide_ct),
+                "shape": list(wide_t1.data.shape),
+                "mm_per_px": wide_t1.mm_per_px,
+                "s0_mm": wide_t1.s0_mm,
+                "half_width_mm": wide_t1.half_width_mm,
+            }
         for file in older:
             file.unlink()
 
@@ -437,7 +453,7 @@ class Server:
         points, (u, v) = path.point(frame_s), path.frame(frame_s)
         return {
             "ct": ct_file,
-            "t1": t1_file,
+            "wide": wide,
             "shape": list(block.data.shape),
             "mm_per_px": block.mm_per_px,
             "s0_mm": block.s0_mm,

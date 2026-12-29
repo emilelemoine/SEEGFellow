@@ -117,3 +117,21 @@ export function toGrey({ values }: Plane2D, { low, high }: GreyWindow): Uint8Cla
   }
   return pixels
 }
+
+/** Pixels of one colour, the more opaque the brighter the value. */
+export function toTint(
+  { values }: Plane2D,
+  { low, high }: GreyWindow,
+  [red, green, blue]: Point,
+  opacity: number,
+): Uint8ClampedArray<ArrayBuffer> {
+  const pixels = new Uint8ClampedArray(values.length * 4)
+  for (let i = 0; i < values.length; i++) {
+    const share = Math.min(1, Math.max(0, (values[i] - low) / (high - low)))
+    pixels[4 * i] = red
+    pixels[4 * i + 1] = green
+    pixels[4 * i + 2] = blue
+    pixels[4 * i + 3] = 255 * opacity * share
+  }
+  return pixels
+}

@@ -14,7 +14,8 @@ test('a third scan is added, laid over the T1, aligned and removed', async ({ pa
   await page.getByRole('button', { name: 'File...' }).click()
   const added = page.locator('.chip').nth(2)
   await expect(added).toHaveText('t1', { timeout: JOBS_TIMEOUT_MS })
-  await expect(added.locator('.amber-dot')).toBeVisible()
+  const check = page.getByTitle('The alignment of t1 is not accepted yet')
+  await expect(check).toBeVisible()
 
   await page.keyboard.press('3')
   await expect(added).toHaveAttribute('aria-pressed', 'true')
@@ -23,9 +24,9 @@ test('a third scan is added, laid over the T1, aligned and removed', async ({ pa
   await expect(added).toHaveClass(/overlay/)
 
   await added.click({ button: 'right' })
-  await page.getByRole('button', { name: 'Check alignment' }).click()
+  await page.locator('.menu-scan').getByRole('button', { name: 'Check alignment' }).click()
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
-  await expect(added.locator('.amber-dot')).toHaveCount(0)
+  await expect(check).toHaveCount(0)
 
   await added.click({ button: 'right' })
   await page.getByRole('button', { name: 'Remove' }).click()

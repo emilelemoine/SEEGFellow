@@ -1,6 +1,7 @@
 import { AddScan } from './AddScan'
 import { CaseMenu } from './CaseMenu'
 import { GearMenu } from './GearMenu'
+import { OverlayControl } from './OverlayControl'
 import { ScanChip } from './ScanChip'
 import { showView, showWholeHead, toggleReview, useStore, type View } from './store'
 
@@ -24,6 +25,7 @@ export function TopBar() {
           <ScanChip key={scan.id} scan={scan} />
         ))}
         <AddScan />
+        <OverlayControl />
       </div>
       <div className="top-group">
         {VIEWS.map((item) => (

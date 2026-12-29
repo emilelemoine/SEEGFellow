@@ -3,7 +3,15 @@ import { AlignPanel } from './AlignPanel'
 import { SliceScene } from './nv'
 import type { Rect } from './alongLayout'
 import { drawMarks } from './marks'
-import { clickSlice, ctIsUnaligned, getState, isPlane, setState, useStore } from './store'
+import {
+  clickSlice,
+  ctIsUnaligned,
+  getState,
+  isPlane,
+  setState,
+  startAligning,
+  useStore,
+} from './store'
 
 /** A press that moved further than this was a drag. */
 const CLICK_SLACK_PX = 3
@@ -97,9 +105,12 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
       <canvas ref={marks} className="marks" />
       {isAligning && <AlignPanel />}
       {isMisplaced && !isAligning && (
-        <p className="view-warning">
-          The CT is not aligned to the T1. Contacts are not in their true place on this scan.
-        </p>
+        <div className="view-warning">
+          <p>The CT is not aligned to the T1. Contacts are not in their true place on this scan.</p>
+          <button className="button" onClick={() => startAligning('ct')}>
+            Align CT
+          </button>
+        </div>
       )}
       {loading && <p className="view-note quiet">Loading {base?.name}...</p>}
     </div>

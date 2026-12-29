@@ -10,6 +10,7 @@ import threading
 import time
 from itertools import groupby
 
+import nibabel as nib
 import numpy as np
 import pytest
 
@@ -296,3 +297,14 @@ def test_block_frames_map_back_to_positions(case_folder, server, wire):
     )
     at_contacts = values[tuple(np.rint(in_mm / block["mm_per_px"]).astype(int).T)]
     assert (at_contacts > 2000).tolist() == [True, True, False, True, True, True]
+
+
+def test_head_surface_surrounds_every_contact(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    contacts = np.vstack([positions(electrode) for electrode in propose(server, wire)])
+
+    head = nib.load(case_folder / call(server, "head.surface")["head"])
+
+    vertices = head.agg_data("pointset")
+    assert np.all(contacts > vertices.min(axis=0))
+    assert np.all(contacts < vertices.max(axis=0))

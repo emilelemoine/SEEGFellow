@@ -37,8 +37,9 @@ from seegfellow.model import Electrode, PlacementParams
 from seegfellow.path import Path3D
 from seegfellow.scans import InvalidScan, check_ct, import_scan
 from seegfellow.shafts import Seed
-from seegfellow.spots import Spot, find_spots
+from seegfellow.spots import Spot, find_spots, head_mask
 from seegfellow.straighten import straighten
+from seegfellow.surface import save_surface, surface_of
 from seegfellow.volume import Volume, load_volume
 
 PROTOCOL_VERSION = 1
@@ -47,6 +48,8 @@ STDERR_FD = 2
 SAME_PLACE_MM = 1.5  # a proposal this near to an existing electrode repeats it
 USER_FIELDS = {"name", "count_hint", "spacing_hint_mm", "reviewed"}
 BLOCKS_FOLDER = "derived/blocks"
+HEAD_FILE = "derived/head.gii"
+HEAD_BLUR_VOXELS = 1.0
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
 
@@ -90,6 +93,7 @@ class Server:
             "electrode.slide": self._electrode_slide,
             "electrode.shift_numbers": self._electrode_shift_numbers,
             "electrode.block": self._electrode_block,
+            "head.surface": self._head_surface,
             "contact.move": self._contact_move,
             "contact.add": self._contact_add,
             "contact.delete": self._contact_delete,
@@ -319,6 +323,13 @@ class Server:
                 for i, s in enumerate(frame_s)
             ],
         }
+
+    def _head_surface(self) -> dict:
+        """Write the outside of the head in the CT, where the CT's matrix puts it now."""
+        path = self._case().store.folder / HEAD_FILE
+        path.parent.mkdir(exist_ok=True)
+        save_surface(*surface_of(head_mask(self._ct()), HEAD_BLUR_VOXELS), path)
+        return {"head": HEAD_FILE}
 
     def _measure(
         self, seed: Seed, others: Sequence[Electrode], hints: tuple[int | None, float | None]

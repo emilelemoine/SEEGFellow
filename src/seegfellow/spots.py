@@ -51,8 +51,8 @@ def find_spots(ct: Volume, params: PlacementParams) -> list[Spot]:
     return [Spot(p, float(h)) for p, h in zip(world, hu.max(axis=1), strict=True)]
 
 
-def head_depth(ct: Volume) -> Volume:
-    """Distance in mm from each place in the head to the head surface, 0 outside it."""
+def head_mask(ct: Volume) -> Volume:
+    """What belongs to the head, on a 2 mm grid."""
     step = DEPTH_GRID_MM / ct.voxel_size()
     shape = tuple(int(n) for n in np.floor((np.array(ct.data.shape) - 1) / step) + 1)
     coarse = ndimage.affine_transform(
@@ -63,8 +63,14 @@ def head_depth(ct: Volume) -> Volume:
     sizes = np.bincount(labels.ravel())
     sizes[0] = 0  # the background
     head = ndimage.binary_fill_holes(labels == sizes.argmax())
-    depth = ndimage.distance_transform_edt(head, sampling=DEPTH_GRID_MM)
-    return Volume(np.asarray(depth), ct.affine @ np.diag([*step, 1.0]))
+    return Volume(np.asarray(head), ct.affine @ np.diag([*step, 1.0]))
+
+
+def head_depth(ct: Volume) -> Volume:
+    """Distance in mm from each place in the head to the head surface, 0 outside it."""
+    head = head_mask(ct)
+    depth = ndimage.distance_transform_edt(head.data, sampling=DEPTH_GRID_MM)
+    return Volume(np.asarray(depth), head.affine)
 
 
 def _metal_box(metal: np.ndarray, margin: np.ndarray) -> tuple[slice, ...] | None:

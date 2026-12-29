@@ -3,8 +3,8 @@
 import {
   changeOverlayOpacity,
   cycleLabels,
-  deleteContact,
   deleteElectrode,
+  deleteSelectedContact,
   getState,
   pickAndOpenCase,
   refitElectrode,
@@ -73,10 +73,9 @@ function pickScan(event: KeyboardEvent): void {
 }
 
 function deleteSelected(): void {
-  const { electrodeId, contactNumber, mode } = getState()
-  if (!electrodeId) return
-  if (mode !== 'review') void deleteElectrode(electrodeId)
-  else if (contactNumber !== null) void deleteContact(electrodeId, contactNumber)
+  const { electrodeId, mode } = getState()
+  if (mode === 'review') void deleteSelectedContact()
+  if (mode === 'browse' && electrodeId) void deleteElectrode(electrodeId)
 }
 
 function refit(): void {

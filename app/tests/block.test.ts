@@ -26,6 +26,11 @@ test.each([
   }
 })
 
+test('a point deeper than the block is placed at its start', () => {
+  const deeper = toWorld(bent, { s: -12, u: 1, v: 2 })
+  expect(toBlock(bent, deeper).s).toBe(-10)
+})
+
 test('one bright voxel shows at its own place in both strips and in the cut across', () => {
   const block = { shape: [6, 21, 21] as [number, number, number], mm_per_px: 0.2, s0_mm: -1 }
   const data = new Int16Array(6 * 21 * 21)

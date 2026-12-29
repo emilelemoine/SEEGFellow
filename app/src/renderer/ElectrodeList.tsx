@@ -45,14 +45,13 @@ function Row({ electrode }: { electrode: Electrode }) {
   }, [isSelected])
 
   return (
-    <li ref={row} className={isSelected ? 'row selected' : 'row'} data-electrode={id}>
+    <li ref={row} className={isSelected ? 'row selected' : 'row'} data-electrode={id} onClick={() => selectElectrode(id)}>
       <span className="dot" style={{ background: `var(${electrodeColor(electrode)})` }} />
       {isRenaming ? (
         <NameField electrode={electrode} />
       ) : (
         <button
           className={name ? 'row-name' : 'row-name quiet'}
-          onClick={() => selectElectrode(id)}
           onDoubleClick={() => setState({ renaming: id })}
         >
           {name || 'unnamed'}
@@ -70,7 +69,10 @@ function Row({ electrode }: { electrode: Electrode }) {
         aria-label="Reviewed"
         aria-pressed={reviewed}
         title={reviewed ? 'Reviewed' : 'Mark as reviewed'}
-        onClick={() => void updateElectrode(id, { reviewed: !reviewed })}
+        onClick={(event) => {
+          event.stopPropagation()
+          void updateElectrode(id, { reviewed: !reviewed })
+        }}
       >
         ✓
       </button>
@@ -79,7 +81,10 @@ function Row({ electrode }: { electrode: Electrode }) {
         aria-label={isHidden ? 'Show' : 'Hide'}
         aria-pressed={!isHidden}
         title={isHidden ? 'Show in the views' : 'Hide in the views'}
-        onClick={() => toggleHidden(id)}
+        onClick={(event) => {
+          event.stopPropagation()
+          toggleHidden(id)
+        }}
       >
         <svg viewBox="0 0 16 16" width="14" height="14">
           <path d="M1 8q7-9 14 0q-7 9-14 0z" />

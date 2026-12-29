@@ -52,8 +52,9 @@ export function AlongView() {
 
 function AlongElectrode({ electrode }: { electrode: Electrode }) {
   const loaded = useBlock(electrode)
-  const isReview = useStore((s) => s.mode === 'review')
   const showMarks = useStore((s) => s.showMarks && !s.hidden.has(electrode.id))
+  const isReview = useStore((s) => s.mode === 'review')
+  const canEdit = isReview && showMarks
   const selected = useStore((s) => s.contactNumber)
   const view = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -62,6 +63,7 @@ function AlongElectrode({ electrode }: { electrode: Electrode }) {
   const [ctWindow, setCtWindow] = useState(CT_WINDOW)
   const [drag, setDrag] = useState<Drag | null>(null)
   const pressed = useRef({ x: 0, y: 0 })
+  useEffect(() => setDrag(null), [electrode.id])
 
   const layout = useMemo(
     () => (loaded && size ? layOut(size, loaded.block, zoom) : null),
@@ -112,7 +114,7 @@ function AlongElectrode({ electrode }: { electrode: Electrode }) {
     }
     if (event.button !== 0) return
     const strip = layout.strips.find((candidate) => contains(candidate, start.x, start.y))
-    if (isReview && event.altKey) {
+    if (canEdit && event.altKey) {
       if (strip) setDrag({ kind: 'slide', deltaMm: 0 })
       return
     }
@@ -120,7 +122,7 @@ function AlongElectrode({ electrode }: { electrode: Electrode }) {
     const place = places.find(({ contact }) => contact.number === Number(mark?.dataset.contact))
     if (!mark || !place) return
     selectContact(place.contact)
-    if (!isReview) return
+    if (!canEdit) return
     setDrag({
       kind: 'contact',
       number: place.contact.number,
@@ -167,10 +169,11 @@ function AlongElectrode({ electrode }: { electrode: Electrode }) {
   }
 
   const onDoubleClick = (event: React.MouseEvent) => {
-    if (!isReview || event.altKey) return
+    if (!canEdit || event.altKey) return
     const { x, y } = pointer(event)
     const strip = layout.strips.find((candidate) => contains(candidate, x, y))
-    if (!strip) return
+    const isOnSelected = current && Math.abs(x - layout.xOf(current.at.s)) < HIT_WIDTH_PX / 2
+    if (!strip || isOnSelected) return
     const point = { s: layout.sAt(x), u: 0, v: 0, [strip.axis]: layout.mmAt(strip, y) }
     void addContact(electrode.id, toWorld(block.frames, point))
   }
@@ -319,20 +322,20 @@ function keepInside(point: BlockPoint, block: Block): BlockPoint {
   }
 }
 
-/** The block of an electrode, asked for again when its path changes. */
+/** The block of this electrode, never of the one before; asked for again when its path changes. */
 function useBlock({ id, path }: Electrode): BlockData | null {
-  const [loaded, setLoaded] = useState<BlockData | null>(null)
+  const [loaded, setLoaded] = useState<{ id: string; data: BlockData } | null>(null)
   const pathKey = path.join()
   useEffect(() => {
     let isCurrent = true
-    void loadBlock(id, () => isCurrent).then((next) => {
-      if (isCurrent && next) setLoaded(next)
+    void loadBlock(id, () => isCurrent).then((data) => {
+      if (isCurrent && data) setLoaded({ id, data })
     })
     return () => {
       isCurrent = false
     }
   }, [id, pathKey])
-  return loaded
+  return loaded?.id === id ? loaded.data : null
 }
 
 function useSize(element: React.RefObject<HTMLElement | null>) {

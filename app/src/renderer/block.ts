@@ -44,7 +44,7 @@ export function toWorld(frames: Frame[], { s, u, v }: BlockPoint): Point {
   return frame.p.map((value, k) => value + u * frame.u[k] + v * frame.v[k]) as Point
 }
 
-/** Finds the frame whose plane holds the point; the nearest one when several do. */
+/** Finds the frame whose plane holds the point: the nearest of several, or else the end. */
 export function toBlock(frames: Frame[], point: Point): BlockPoint {
   const ahead = (frame: Frame) => dot(subtract(point, frame.p), cross(frame.u, frame.v))
   const sides = frames.map(ahead)
@@ -52,11 +52,13 @@ export function toBlock(frames: Frame[], point: Point): BlockPoint {
     .slice(1)
     .map((_, i) => i)
     .filter((i) => sides[i] * sides[i + 1] <= 0)
-  const isBeforeStart = distance(point, frames[0].p) < distance(point, frames.at(-1)!.p)
-  const end = isBeforeStart ? 0 : frames.length - 2
-  const segment = segments.reduce(
-    (best, i) => (distance(point, frames[i].p) < distance(point, frames[best].p) ? i : best),
-    segments[0] ?? end,
+  if (segments.length === 0) {
+    const last = frames.at(-1)!
+    const end = distance(point, frames[0].p) < distance(point, last.p) ? frames[0] : last
+    return { s: end.s_mm, ...sideways(end, subtract(point, end.p)) }
+  }
+  const segment = segments.reduce((best, i) =>
+    distance(point, frames[i].p) < distance(point, frames[best].p) ? i : best,
   )
 
   let [low, high] = [frames[segment].s_mm, frames[segment + 1].s_mm]

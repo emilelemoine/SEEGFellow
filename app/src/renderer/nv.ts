@@ -64,6 +64,8 @@ export class SliceScene {
   private plane: Plane = 'axial'
   private wheel = { travelled: 0, at: 0 }
   private latestShow = 0
+  /** Asked for before the first scan was loaded. */
+  private firstCentre: Point | null = null
 
   constructor(onMoved: (position: Point) => void, onDrawn: () => void) {
     this.nv = new SliceNiivue({
@@ -109,7 +111,7 @@ export class SliceScene {
     const images = await Promise.all(scans.map((scan) => this.image(scan)))
     if (request !== this.latestShow) return
 
-    const position = this.nv.volumes.length > 0 ? this.position() : null
+    const position = this.nv.volumes.length > 0 ? this.position() : this.firstCentre
     images.forEach((image, i) => {
       image.setAffine(multiply(scans[i].to_t1, image.originalAffine!))
       image.opacity = i === 0 ? 1 : overlayOpacity
@@ -134,7 +136,10 @@ export class SliceScene {
 
   /** Shows the slice through `point`; in a zoomed view, brings it to the middle. */
   centreOn(point: Point): void {
-    if (this.nv.volumes.length === 0) return
+    if (this.nv.volumes.length === 0) {
+      this.firstCentre = point
+      return
+    }
     this.setCrosshair(point)
     const pan = this.nv.scene.pan2Dxyzmm
     const zoom = pan[3]

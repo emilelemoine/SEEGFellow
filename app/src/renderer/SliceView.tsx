@@ -64,7 +64,14 @@ export function SliceView() {
   const onClick = ({ clientX, clientY }: MouseEvent) => {
     const { x, y } = pressed.current
     const isDrag = Math.hypot(clientX - x, clientY - y) > CLICK_SLACK_PX
-    if (scene && !isDrag) clickSlice(scene.position())
+    if (!scene || isDrag) return
+    // A click beside the scan does not move the crosshair, so it is no place in the scan.
+    const crosshair = scene.toCanvas(scene.position())
+    const box = canvas.current!.getBoundingClientRect()
+    const away = crosshair
+      ? Math.hypot(crosshair.x + box.left - clientX, crosshair.y + box.top - clientY)
+      : Infinity
+    if (away <= CLICK_SLACK_PX) clickSlice(scene.position())
   }
 
   return (

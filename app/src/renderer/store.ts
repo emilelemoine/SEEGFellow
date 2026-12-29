@@ -185,10 +185,6 @@ export function selectedElectrode({ case: opened, electrodeId }: State): Electro
   return opened?.electrodes.find((electrode) => electrode.id === electrodeId)
 }
 
-export function selectedContact(from: State): Contact | undefined {
-  return selectedElectrode(from)?.contacts.find((c) => c.number === from.contactNumber)
-}
-
 /** Selects an electrode with its deepest contact, and centres on it. */
 export function selectElectrode(id: string): void {
   const electrode = state.case?.electrodes.find((candidate) => candidate.id === id)
@@ -285,7 +281,7 @@ function selectNearest(point: Point): void {
       contacts.map((contact) => ({ id, contact, mm: distance(contact.position, point) })),
     )
     .filter(({ mm }) => mm <= CLICK_REACH_MM)
-  if (contacts.length === 0) return
+  if (contacts.length === 0 || !state.showMarks) return
   const nearest = contacts.reduce((best, other) => (other.mm < best.mm ? other : best))
   setState({ electrodeId: nearest.id })
   selectContact(nearest.contact)
@@ -336,28 +332,29 @@ export function slideElectrode(id: string, deltaMm: number): Promise<void> {
 }
 
 /** The new contact is selected; the engine decides its number. */
-export async function addContact(id: string, position: Point): Promise<void> {
-  await editElectrode('contact.add', { id, position })
-  const contacts = selectedElectrode(state)?.contacts ?? []
-  const added = contacts.find((contact) => distance(contact.position, position) < SAME_PLACE_MM)
-  if (added) selectContact(added)
+export function addContact(id: string, position: Point): Promise<void> {
+  const added = ({ contacts }: Electrode) =>
+    contacts.find((contact) => distance(contact.position, position) < SAME_PLACE_MM)?.number ?? null
+  return afterRenumbering(() => editElectrode('contact.add', { id, position }, added))
 }
 
 /** Nothing is selected afterwards, so a second Delete cannot take the contact that moved up. */
-export async function deleteContact(id: string, number: number): Promise<void> {
-  setState({ contactNumber: null })
-  await editElectrode('contact.delete', { id, number })
+export function deleteSelectedContact(): Promise<void> {
+  return afterRenumbering(async () => {
+    const { electrodeId: id, contactNumber: number } = state
+    if (!id || number === null) return
+    await editElectrode('contact.delete', { id, number }, () => null)
+  })
 }
 
 /** The same contact stays selected, under its new number. */
-export async function shiftNumbers(delta: 1 | -1): Promise<void> {
-  const { electrodeId, contactNumber } = state
-  const before = selectedElectrode(state)
-  if (!electrodeId || !before) return
-  const index = before.contacts.findIndex((contact) => contact.number === contactNumber)
-  await editElectrode('electrode.shift_numbers', { id: electrodeId, delta })
-  const after = selectedElectrode(state)
-  if (after?.id === electrodeId) setState({ contactNumber: after.contacts[index]?.number ?? null })
+export function shiftNumbers(delta: 1 | -1): Promise<void> {
+  return afterRenumbering(async () => {
+    const { electrodeId: id, contactNumber: number } = state
+    if (!id) return
+    const shifted = () => (number === null ? null : number + delta)
+    await editElectrode('electrode.shift_numbers', { id, delta }, shifted)
+  })
 }
 
 export interface BlockData {
@@ -399,25 +396,37 @@ export async function undoOrRedo(method: 'undo' | 'redo'): Promise<void> {
 }
 
 /** Every method that changes one electrode answers with it. */
-async function editElectrode(method: string, params: object): Promise<void> {
+async function editElectrode(
+  method: string,
+  params: object,
+  contactNumber: (changed: Electrode) => number | null = () => state.contactNumber,
+): Promise<void> {
   const changed = await ask<Electrode>(method, params)
   if (!changed) return
-  setElectrodes(
-    (state.case?.electrodes ?? []).map((electrode) =>
-      electrode.id === changed.id ? changed : electrode,
-    ),
+  const electrodes = (state.case?.electrodes ?? []).map((electrode) =>
+    electrode.id === changed.id ? changed : electrode,
   )
+  const isSelected = changed.id === state.electrodeId
+  setElectrodes(electrodes, isSelected ? contactNumber(changed) : state.contactNumber)
+}
+
+let lastRenumbering: Promise<void> = Promise.resolve()
+
+/** Contacts are known by number, so what acts on the selected one waits for new numbers. */
+function afterRenumbering(edit: () => Promise<void>): Promise<void> {
+  lastRenumbering = lastRenumbering.then(edit)
+  return lastRenumbering
 }
 
 /** Keeps the selection where it still points at something. */
-function setElectrodes(electrodes: Electrode[]): void {
+function setElectrodes(electrodes: Electrode[], contactNumber = state.contactNumber): void {
   if (!state.case) return
   const selected = electrodes.find((electrode) => electrode.id === state.electrodeId)
-  const isContactLeft = selected?.contacts.some((c) => c.number === state.contactNumber)
+  const isContactLeft = selected?.contacts.some((c) => c.number === contactNumber)
   setState({
     case: { ...state.case, electrodes },
     electrodeId: selected?.id ?? null,
-    contactNumber: isContactLeft ? state.contactNumber : null,
+    contactNumber: isContactLeft ? contactNumber : null,
   })
 }
 

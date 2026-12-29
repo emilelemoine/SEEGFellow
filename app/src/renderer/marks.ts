@@ -10,8 +10,8 @@ const SLICE_REACH_MM = 1.5
 const RING_RADIUS_MM = 1.4
 const MIN_RING_RADIUS_PX = 5
 const LABEL_GAP_PX = 4
-export const DASH = [3, 3]
-export const LABEL_FONT = '12px system-ui'
+const DASH = [3, 3]
+const LABEL_FONT = '12px system-ui'
 
 const CROSSHAIR_GAP_PX = 12
 const CROSSHAIR_OPACITY = 0.7
@@ -28,7 +28,7 @@ export function startDrawing(canvas: HTMLCanvasElement): CanvasRenderingContext2
 }
 
 /** A colour from styles.css. */
-export function cssColor(name: string): string {
+function cssColor(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name)
 }
 
@@ -36,7 +36,7 @@ export function drawMarks(canvas: HTMLCanvasElement, scene: SliceScene, state: S
   const context = startDrawing(canvas)
   drawCrosshair(context, scene)
   const target = state.newTarget && scene.toCanvas(state.newTarget)
-  if (target) drawTarget(context, target)
+  if (target && target.distanceMm <= SLICE_REACH_MM) drawTarget(context, target)
   if (!state.showMarks) return
   for (const electrode of state.case?.electrodes ?? []) {
     if (!state.hidden.has(electrode.id)) drawElectrode(context, scene, electrode, state)

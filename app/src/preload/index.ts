@@ -1,17 +1,22 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { EngineError, EngineEvent } from '../shared/protocol'
+import type { EngineError, EngineEvent, SeegApi } from '../shared/protocol'
 
 type Reply = { result: unknown } | { error: EngineError }
 
-contextBridge.exposeInMainWorld('seeg', {
-  request: async (method: string, params?: unknown) => {
+const api: SeegApi = {
+  request: async <T,>(method: string, params?: unknown) => {
     const reply: Reply = await ipcRenderer.invoke('request', method, params)
     if ('error' in reply) throw reply.error
-    return reply.result
+    return reply.result as T
   },
   onEvent: (listener: (event: EngineEvent) => void) => {
     const forward = (_: IpcRendererEvent, event: EngineEvent): void => listener(event)
     ipcRenderer.on('engine-event', forward)
     return () => ipcRenderer.off('engine-event', forward)
   },
-})
+  pickFile: () => ipcRenderer.invoke('pick-file'),
+  pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  recentCases: () => ipcRenderer.invoke('recent-cases'),
+}
+
+contextBridge.exposeInMainWorld('seeg', api)

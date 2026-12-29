@@ -1,0 +1,337 @@
+:root {
+  --image: #000000;
+  --panel: #131417;
+  --line: #23252b;
+  --text: #d7d9de;
+  --quiet: #7d828c;
+  --selection: #4da3ff;
+  --warning: #e0a030;
+  --error: #e5534b;
+  --reviewed: #4cc38a;
+
+  /* Neighbours in this order are far apart in hue. */
+  --electrode-1: #4fc3e8;
+  --electrode-2: #ff8a5c;
+  --electrode-3: #b8e04a;
+  --electrode-4: #c78bff;
+  --electrode-5: #f7e463;
+  --electrode-6: #ff6fb5;
+  --electrode-7: #3fd9a4;
+  --electrode-8: #7d95ff;
+  --electrode-9: #d9a47a;
+  --electrode-10: #a9c4d9;
+  --electrode-11: #ff5f5f;
+  --electrode-12: #f2c4ec;
+
+  color-scheme: dark;
+  font: 13px/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--image);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+body {
+  overflow: hidden;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+
+button:disabled {
+  color: var(--quiet);
+  opacity: 0.6;
+}
+
+:focus-visible {
+  outline: 1px solid var(--selection);
+  outline-offset: 1px;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+.button {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.button:hover:enabled {
+  background: var(--line);
+}
+
+.button.primary:enabled {
+  border-color: var(--selection);
+}
+
+.text-field {
+  height: 26px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--image);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+/* Frame */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.top-bar {
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.status-bar {
+  flex: 0 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+
+.job-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.job-status progress {
+  width: 120px;
+  height: 3px;
+  appearance: none;
+}
+
+.job-status progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.job-status progress::-webkit-progress-value {
+  background: var(--selection);
+}
+
+.job-status button:hover,
+.error-bar button:hover {
+  color: var(--selection);
+}
+
+.error-bar {
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--error);
+}
+
+.error-message {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--error);
+}
+
+/* Menus */
+
+.case-name {
+  max-width: 216px;
+  padding: 4px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+  anchor-name: --case-name;
+}
+
+.case-name:hover {
+  background: var(--line);
+}
+
+.menu {
+  position: absolute;
+  inset: auto;
+  margin: 4px 0;
+  padding: 4px;
+  min-width: 160px;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.menu-left {
+  position-anchor: --case-name;
+  position-area: bottom span-right;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  text-align: left;
+  border-radius: 2px;
+}
+
+.menu button:hover:enabled {
+  background: var(--line);
+}
+
+/* Welcome */
+
+.welcome {
+  width: 320px;
+  margin: 22vh auto 0;
+}
+
+.welcome h1 {
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.welcome h2 {
+  margin: 36px 0 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.welcome li button {
+  width: 100%;
+  padding: 5px 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.welcome li button:hover {
+  color: var(--selection);
+}
+
+/* Sheets */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0 0 24px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: rgb(0 0 0 / 60%);
+}
+
+.sheet {
+  width: 560px;
+  max-height: 76vh;
+  padding: 20px 24px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.sheet h2 {
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.sheet-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-row > :not(.sheet-label, .sheet-inputs) {
+  grid-column: 2;
+}
+
+.sheet-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Cuts the start of a long path, so the file name stays visible. */
+.chosen-path {
+  flex: 1;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--quiet);
+}
+
+.row-error {
+  color: var(--error);
+}
+
+.sheet > .row-error {
+  padding-top: 12px;
+}
+
+.sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+}

@@ -37,7 +37,8 @@ export class EngineClient {
     const decoder = new LineDecoder()
     this.engine.stdout.setEncoding('utf8')
     this.engine.stdout.on('data', (chunk: string) => {
-      for (const line of decoder.push(chunk)) this.receive(line)
+      // One task per line, so a reply reaches the window before an event that follows it.
+      for (const line of decoder.push(chunk)) setImmediate(() => this.receive(line))
     })
     this.engine.stderr.pipe(process.stderr)
     this.engine.stdin.on('error', () => this.stop())

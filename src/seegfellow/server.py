@@ -54,6 +54,7 @@ PROTOCOL_VERSION = 1
 STDIN_FD = 0
 STDOUT_FD = 1
 STDERR_FD = 2
+WINDOWS_STD_HANDLES = {STDIN_FD: -10, STDOUT_FD: -11}
 SAME_PLACE_MM = 1.5  # a proposal this near to an existing electrode repeats it
 USER_FIELDS = {"name", "count_hint", "spacing_hint_mm", "reviewed"}
 BLOCKS_FOLDER = "derived/blocks"
@@ -76,7 +77,7 @@ T1_BRIGHT = 4000.0
 def claim_protocol_stream() -> TextIO:
     """The original stdout; everything else written to stdout goes to stderr from now on."""
     out = os.fdopen(os.dup(STDOUT_FD), "w", encoding="utf-8", newline="\n")
-    os.dup2(STDERR_FD, STDOUT_FD)
+    _redirect(STDOUT_FD, STDERR_FD)
     sys.stdout = sys.stderr
     return out
 
@@ -88,9 +89,20 @@ def claim_request_stream() -> TextIO:
     """
     requests = os.fdopen(os.dup(STDIN_FD), encoding="utf-8", errors="replace")
     empty = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(empty, STDIN_FD)
+    _redirect(STDIN_FD, empty)
     os.close(empty)
     return requests
+
+
+def _redirect(descriptor: int, source: int) -> None:
+    """Point a standard stream at `source`, for this process and for the jobs it starts."""
+    os.dup2(source, descriptor)
+    if sys.platform == "win32":  # jobs get the handle, which dup2 does not set in a packed program
+        import ctypes
+        import msvcrt
+
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(descriptor))
+        ctypes.windll.kernel32.SetStdHandle(WINDOWS_STD_HANDLES[descriptor], handle)
 
 
 @dataclass
@@ -334,9 +346,9 @@ class Server:
         scan = store.scan(scan_id)
         if scan.kind != "other":
             raise JobError("bad_request", "The T1 and the CT cannot be removed from a case.")
+        (store.folder / scan.file).unlink(missing_ok=True)  # first: if it fails, the scan stays
         store.data.scans.remove(scan)
         store.save()
-        _delete(store.folder / scan.file)
         return {}
 
     def _movable_scan(self, scan_id: str) -> tuple[CaseStore, Scan]:
@@ -513,7 +525,8 @@ class Server:
                 "half_width_mm": wide_t1.half_width_mm,
             }
         for file in older:
-            _delete(file)
+            with suppress(PermissionError):  # Windows: the app still reads it; the next call tries
+                file.unlink()
 
         frame_s = start + BLOCK_FRAME_MM * np.arange(np.ceil((end - start) / BLOCK_FRAME_MM) + 1)
         points, (u, v) = path.point(frame_s), path.frame(frame_s)
@@ -691,12 +704,6 @@ class Server:
 
     def _electrodes_json(self) -> dict:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
-
-
-def _delete(file: Path) -> None:
-    """Windows refuses while the app still reads the file; it is then left behind, unused."""
-    with suppress(PermissionError):
-        file.unlink(missing_ok=True)
 
 
 def _package_version(name: str) -> str:

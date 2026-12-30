@@ -8,9 +8,8 @@ test('Diagnostics, from the gear, copies what it found without naming the case',
   })
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Diagnostics' }).click()
-  const copy = page.getByRole('button', { name: 'Copy' })
-  await expect(copy).toBeEnabled()
-  await copy.click()
+  await expect(page.getByText('Engine version')).toBeVisible()
+  await page.getByRole('button', { name: 'Copy' }).click()
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
 
   const text = await page.evaluate(() => document.body.dataset.copied)

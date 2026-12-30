@@ -20,7 +20,7 @@ It is a research tool, not a medical device. Check every electrode before you re
 
 ## Run it from source
 
-You need a Mac with Apple silicon or a Windows computer, [uv](https://docs.astral.sh/uv/) and Node.js.
+You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/) and Node.js.
 
 ```bash
 uv sync
@@ -92,21 +92,21 @@ cd app
 npm run dist
 ```
 
-This writes `SEEGFellow-<version>-win.zip` in `release\`.
+This writes `SEEGFellow-<version>-win.zip` in `release\` at the top of the repository.
 
 ### Run it
 
-Right-click the zip and choose Extract All, into a folder of your own. Do not start the app
-from inside the zip. Open `SEEGFellow.exe` in the extracted folder. The app is not signed, so
-Windows SmartScreen may stop it the first time: choose More info, then Run anyway. If your
-hospital blocks it, ask your IT department.
+Right-click the zip and choose Extract All, into a folder of your own with a short path. Do not
+start the app from inside the zip. Open `SEEGFellow.exe` in the extracted folder. The app is
+not signed, so Windows SmartScreen may stop it the first time: choose More info, then Run
+anyway. If it is blocked, try another folder of your own, not Downloads. If it is still
+blocked, ask your IT department.
 
 On a new computer, choose Diagnostics on the first screen. The engine version must be there, no
-package may read `missing`, the models must be found and WebGL2 must be available. Copy puts the
-list on the clipboard; it names no patient and no file. If it says that the engine stopped,
-run `resources\engine\seegfellow-engine.exe` in Command Prompt to see why.
-
-A case folder made on a Mac opens on Windows, and the other way round.
+package may read `missing`, the models must be found and WebGL2 must be available. Copy puts
+the list on the clipboard; it names no patient and no file. If it says that the engine stopped,
+open Command Prompt in the extracted folder and run `resources\engine\seegfellow-engine.exe` to
+see why. An engine that works prints nothing and waits; close the window.
 
 ## Improve the contact finder
 

@@ -1,5 +1,5 @@
 import { version } from '../../package.json'
-import type { Diagnosis, EngineError, Ping, SystemInfo } from '../shared/protocol'
+import type { Diagnosis, EngineError, Ping } from '../shared/protocol'
 
 export interface Finding {
   label: string
@@ -8,18 +8,14 @@ export interface Finding {
 
 const yesOrNo = (is: boolean): string => (is ? 'yes' : 'no')
 
-/** What this computer gives the app. Names no patient and no file. */
-export async function diagnose(): Promise<Finding[]> {
-  const system = await window.seeg.systemInfo()
-  return [...appFindings(system), ...(await engineFindings())]
-}
-
 /** For pasting into a message. */
 export function asText(findings: Finding[]): string {
   return findings.map(({ label, value }) => `${label}: ${value}`).join('\n')
 }
 
-function appFindings({ os, totalMemoryGb, cpus }: SystemInfo): Finding[] {
+/** What this computer gives the app. Like the engine's, it names no patient and no file. */
+export async function appFindings(): Promise<Finding[]> {
+  const { os, totalMemoryGb, cpus } = await window.seeg.systemInfo()
   return [
     { label: 'App version', value: version },
     { label: 'System', value: os },
@@ -29,7 +25,7 @@ function appFindings({ os, totalMemoryGb, cpus }: SystemInfo): Finding[] {
   ]
 }
 
-async function engineFindings(): Promise<Finding[]> {
+export async function engineFindings(): Promise<Finding[]> {
   try {
     const ping = await window.seeg.request<Ping>('ping')
     const found = await window.seeg.request<Diagnosis>('diagnose')

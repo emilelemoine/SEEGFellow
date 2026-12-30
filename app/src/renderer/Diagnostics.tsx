@@ -1,14 +1,21 @@
 import { Fragment, useEffect, useState } from 'react'
-import { asText, diagnose, type Finding } from './diagnosis'
+import { appFindings, asText, engineFindings, type Finding } from './diagnosis'
 import { setState } from './store'
 
-export function Diagnostics() {
-  const [findings, setFindings] = useState<Finding[] | null>(null)
-  const [isCopied, setIsCopied] = useState(false)
-  useEffect(() => void diagnose().then(setFindings), [])
+const NO_ANSWER: Finding[] = [{ label: 'Engine', value: 'no answer yet' }]
 
-  const copy = async (found: Finding[]) => {
-    await navigator.clipboard.writeText(asText(found))
+export function Diagnostics() {
+  const [app, setApp] = useState<Finding[]>([])
+  const [engine, setEngine] = useState(NO_ANSWER)
+  const [isCopied, setIsCopied] = useState(false)
+  useEffect(() => {
+    void appFindings().then(setApp)
+    void engineFindings().then(setEngine)
+  }, [])
+
+  const findings = [...app, ...engine]
+  const copy = async () => {
+    await navigator.clipboard.writeText(asText(findings))
     setIsCopied(true)
   }
 
@@ -16,9 +23,8 @@ export function Diagnostics() {
     <div className="sheet-backdrop">
       <section className="sheet diagnostics" role="dialog" aria-label="Diagnostics">
         <h2>Diagnostics</h2>
-        {!findings && <p className="quiet">Checking this computer...</p>}
         <dl>
-          {findings?.map(({ label, value }) => (
+          {findings.map(({ label, value }) => (
             <Fragment key={label}>
               <dt>{label}</dt>
               <dd>{value}</dd>
@@ -29,11 +35,7 @@ export function Diagnostics() {
           <button className="button" onClick={() => setState({ sheet: null })}>
             Close
           </button>
-          <button
-            className="button primary"
-            disabled={!findings}
-            onClick={() => findings && void copy(findings)}
-          >
+          <button className="button primary" onClick={() => void copy()}>
             {isCopied ? 'Copied' : 'Copy'}
           </button>
         </div>

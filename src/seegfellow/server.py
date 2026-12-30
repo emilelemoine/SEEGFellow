@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import importlib
 import inspect
-import io
 import json
 import os
 import platform
@@ -16,6 +15,7 @@ import threading
 import traceback
 import uuid
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TextIO
@@ -51,6 +51,7 @@ from seegfellow.synthseg import require_models, segment, usable_threads
 from seegfellow.volume import Volume, load_volume, save_volume
 
 PROTOCOL_VERSION = 1
+STDIN_FD = 0
 STDOUT_FD = 1
 STDERR_FD = 2
 SAME_PLACE_MM = 1.5  # a proposal this near to an existing electrode repeats it
@@ -78,6 +79,18 @@ def claim_protocol_stream() -> TextIO:
     os.dup2(STDERR_FD, STDOUT_FD)
     sys.stdout = sys.stderr
     return out
+
+
+def claim_request_stream() -> TextIO:
+    """The original stdin; anything else that reads stdin finds it empty from now on.
+
+    On Windows a job's process hangs at its start if its stdin is a pipe that the engine waits on.
+    """
+    requests = os.fdopen(os.dup(STDIN_FD), encoding="utf-8", errors="replace")
+    empty = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(empty, STDIN_FD)
+    os.close(empty)
+    return requests
 
 
 @dataclass
@@ -323,7 +336,7 @@ class Server:
             raise JobError("bad_request", "The T1 and the CT cannot be removed from a case.")
         store.data.scans.remove(scan)
         store.save()
-        (store.folder / scan.file).unlink(missing_ok=True)
+        _delete(store.folder / scan.file)
         return {}
 
     def _movable_scan(self, scan_id: str) -> tuple[CaseStore, Scan]:
@@ -500,7 +513,7 @@ class Server:
                 "half_width_mm": wide_t1.half_width_mm,
             }
         for file in older:
-            file.unlink()
+            _delete(file)
 
         frame_s = start + BLOCK_FRAME_MM * np.arange(np.ceil((end - start) / BLOCK_FRAME_MM) + 1)
         points, (u, v) = path.point(frame_s), path.frame(frame_s)
@@ -680,6 +693,12 @@ class Server:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
 
 
+def _delete(file: Path) -> None:
+    """Windows refuses while the app still reads the file; it is then left behind, unused."""
+    with suppress(PermissionError):
+        file.unlink(missing_ok=True)
+
+
 def _package_version(name: str) -> str:
     try:
         return importlib.import_module(name).__version__
@@ -802,6 +821,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="seegfellow-engine", description=__doc__)
     parser.add_argument("--models", type=Path, help="folder that holds the SynthSeg models")
     args = parser.parse_args(argv)
-    lines = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
-    Server(args.models, out).serve(lines)
+    Server(args.models, out).serve(claim_request_stream())
     return 0

@@ -12,6 +12,11 @@ extraResources:
     to: engine
   - from: ../models
     to: models
+win:
+  target:
+    - target: zip
+      arch: x64
+  signExecutable: false
 mac:
   target:
     - target: zip

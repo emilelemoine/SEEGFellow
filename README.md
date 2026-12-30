@@ -20,7 +20,7 @@ It is a research tool, not a medical device. Check every electrode before you re
 
 ## Run it from source
 
-You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/) and Node.js.
+You need a Mac with Apple silicon or a Windows computer, [uv](https://docs.astral.sh/uv/) and Node.js.
 
 ```bash
 uv sync
@@ -68,6 +68,45 @@ This writes `SEEGFellow-<version>-arm64-mac.zip` in `release/` at the top of the
 The app is not signed by a registered developer, so macOS refuses to open a downloaded copy the
 first time. Try to open it, then go to System Settings, Privacy & Security, and choose Open
 Anyway. Before macOS 15 you can also right-click the app and choose Open. macOS asks only once.
+
+## Windows
+
+### Build it
+
+The Windows app is built on a 64-bit Windows computer with Git, [uv](https://docs.astral.sh/uv/)
+and Node.js. In Command Prompt:
+
+```bat
+git clone https://github.com/emilelemoine/SEEGFellow.git
+cd SEEGFellow
+uv sync --frozen
+npm --prefix app ci
+```
+
+Copy the folder `models/synthseg/` from the computer where you converted the models to
+`models\synthseg\` in the repository. It is not in Git. Then run the tests and build:
+
+```bat
+uv run --frozen pytest -q
+cd app
+npm run dist
+```
+
+This writes `SEEGFellow-<version>-win.zip` in `release\`.
+
+### Run it
+
+Right-click the zip and choose Extract All, into a folder of your own. Do not start the app
+from inside the zip. Open `SEEGFellow.exe` in the extracted folder. The app is not signed, so
+Windows SmartScreen may stop it the first time: choose More info, then Run anyway. If your
+hospital blocks it, ask your IT department.
+
+On a new computer, choose Diagnostics on the first screen. The engine version must be there, no
+package may read `missing`, the models must be found and WebGL2 must be available. Copy puts the
+list on the clipboard; it names no patient and no file. If it says that the engine stopped,
+run `resources\engine\seegfellow-engine.exe` in Command Prompt to see why.
+
+A case folder made on a Mac opens on Windows, and the other way round.
 
 ## Improve the contact finder
 

@@ -8,7 +8,7 @@ import traceback
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from multiprocessing.connection import Connection
+from multiprocessing.connection import Connection, wait
 from multiprocessing.context import SpawnProcess
 from typing import Any
 
@@ -132,10 +132,15 @@ class JobRunner:
 
     def _follow(self, job: _Job, messages: Connection) -> tuple[str, Any]:
         """Pass on progress until the process ends, and return its last message."""
+        assert job.process is not None
         last = ("failed", JobError("internal", STOPPED_EARLY).to_json())
         with messages:
             while True:
+                # On Windows the pipe stays open if the process ends before it took its end.
+                wait([messages, job.process.sentinel])
                 try:
+                    if not messages.poll():
+                        break
                     state, value = messages.recv()
                 except (EOFError, OSError):
                     break
@@ -144,7 +149,6 @@ class JobRunner:
                     break
                 if not job.is_cancelled:
                     self._report(job, "running", **value)
-        assert job.process is not None
         job.process.join()
         return last
 

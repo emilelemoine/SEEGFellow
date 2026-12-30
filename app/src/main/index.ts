@@ -16,6 +16,7 @@ import type { Case, EngineError, EngineEvent, SystemInfo } from '../shared/proto
 import { EngineClient } from './engine'
 import { RecentCases } from './recent'
 
+const ENGINE_PROGRAM = process.platform === 'win32' ? 'seegfellow-engine.exe' : 'seegfellow-engine'
 const BYTES_PER_GB = 1024 ** 3
 const WINDOW = { width: 1400, height: 900, minWidth: 1100, minHeight: 700 }
 
@@ -46,7 +47,7 @@ function startEngine(): EngineClient {
   if (app.isPackaged) {
     const folder = join(process.resourcesPath, 'engine')
     const models = join(process.resourcesPath, 'models')
-    return new EngineClient(join(folder, 'seegfellow-engine'), ['--models', models], folder)
+    return new EngineClient(join(folder, ENGINE_PROGRAM), ['--models', models], folder)
   }
   const repo = resolve(app.getAppPath(), '..')
   const uv = ['uv', 'run', '--frozen', 'python', '-m', 'seegfellow']

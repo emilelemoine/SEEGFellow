@@ -7,7 +7,8 @@ const SCAN_ROWS = [
   { field: 'ct', label: 'CT' },
 ] as const
 
-const PATH_SEPARATORS = /[\\/]/g
+/** Windows allows none of these in the name of a folder. */
+const NOT_IN_NAMES = /[\\/:*?"<>|]/g
 
 export function NewCase() {
   const creating = useStore((s) => s.creating)
@@ -79,7 +80,7 @@ export function NewCase() {
             placeholder="Case name"
             aria-label="Case name"
             value={name}
-            onChange={(event) => setName(event.target.value.replace(PATH_SEPARATORS, ''))}
+            onChange={(event) => setName(event.target.value.replace(NOT_IN_NAMES, ''))}
           />
         </div>
         {error && !isRowError && <RowError error={error} />}

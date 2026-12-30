@@ -33,7 +33,7 @@ export class EngineClient {
   private stopped = false
 
   constructor(command: string, args: string[], cwd: string) {
-    this.engine = spawn(command, args, { cwd })
+    this.engine = spawn(command, args, { cwd, windowsHide: true })
     const decoder = new LineDecoder()
     this.engine.stdout.setEncoding('utf8')
     this.engine.stdout.on('data', (chunk: string) => {

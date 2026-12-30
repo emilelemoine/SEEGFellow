@@ -16,10 +16,10 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from seegfellow.jobs import JobRunner
+from seegfellow.jobs import SPAWN, JobRunner
 from seegfellow.path import Path3D
 from seegfellow.phantom import head_to_t1, make_phantom_case
-from seegfellow.server import Server, claim_protocol_stream
+from seegfellow.server import Server, claim_protocol_stream, claim_request_stream
 
 JOB_SECONDS = 0.2
 LONG_JOB_SECONDS = 60.0
@@ -133,6 +133,22 @@ def test_writes_to_descriptor_1_do_not_reach_the_protocol_stream(capfd, monkeypa
     assert "from python" in captured.err
 
 
+def test_requests_are_read_from_a_descriptor_that_jobs_do_not_share():
+    descriptor_0 = os.dup(0)
+    reader, writer = os.pipe()
+    try:
+        os.dup2(reader, 0)
+        with claim_request_stream() as requests:
+            os.write(writer, b"request\n")
+
+            assert os.read(0, 1) == b""
+            assert requests.readline() == "request\n"
+    finally:
+        os.dup2(descriptor_0, 0)
+        for descriptor in (descriptor_0, reader, writer):
+            os.close(descriptor)
+
+
 def test_case_reopens_identical(demo_case, tmp_path, server, wire):
     scans = {scan: str(demo_case / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
 
@@ -165,6 +181,26 @@ def test_cancelled_job_leaves_the_case_unchanged(case_folder, server, wire):
 
     assert calls == ["cleanup"]
     assert case_file.read_bytes() == before
+
+
+def test_a_job_cancelled_while_its_pipe_stays_open_still_ends(monkeypatch):
+    make_pipe = SPAWN.Pipe
+
+    def pipe_left_open(duplex: bool) -> tuple:  # as on Windows, until the job's process takes it
+        receiver, sender = make_pipe(duplex)
+        monkeypatch.setattr(sender, "close", lambda: None)
+        return receiver, sender
+
+    monkeypatch.setattr(SPAWN, "Pipe", pipe_left_open)
+    events = queue.Queue()
+    runner = JobRunner(events.put, threading.RLock())
+
+    job = runner.submit("nap", nap, lambda: (LONG_JOB_SECONDS,), dict)
+    events_until(events, job, "running")
+    runner.cancel(job)
+
+    events_until(events, job, "cancelled")
+    runner.shutdown()
 
 
 def test_jobs_run_one_at_a_time_in_order():

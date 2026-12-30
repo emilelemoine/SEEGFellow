@@ -100,13 +100,19 @@ def test_reply_carries_the_request_id_and_errors_do_not_stop_the_loop():
     out = io.StringIO()
 
     Server(None, out).serve(
-        ["not json\n", '{"id": 1, "method": "no.such"}\n', '{"id": 2, "method": "ping"}\n']
+        [
+            "not json\n",
+            '{"id": 1, "method": "no.such"}\n',
+            '{"id": 2, "method": "ping"}\n',
+            '{"id": 3, "method": "diagnose"}\n',
+        ]
     )
 
     replies = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert [reply["id"] for reply in replies] == [None, 1, 2]
+    assert [reply["id"] for reply in replies] == [None, 1, 2, 3]
     assert [reply["error"]["code"] for reply in replies[:2]] == ["bad_request"] * 2
     assert replies[2]["result"]["protocol"] == 1
+    assert replies[3]["result"]["temp_writable"] is True
 
 
 def test_writes_to_descriptor_1_do_not_reach_the_protocol_stream(capfd, monkeypatch):

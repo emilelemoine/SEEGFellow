@@ -9,12 +9,14 @@ import {
   type OpenDialogOptions,
 } from 'electron'
 import { existsSync } from 'node:fs'
+import { cpus, release, totalmem, type } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Case, EngineError, EngineEvent } from '../shared/protocol'
+import type { Case, EngineError, EngineEvent, SystemInfo } from '../shared/protocol'
 import { EngineClient } from './engine'
 import { RecentCases } from './recent'
 
+const BYTES_PER_GB = 1024 ** 3
 const WINDOW = { width: 1400, height: 900, minWidth: 1100, minHeight: 700 }
 
 /** Tests only: the answer to every folder dialog. */
@@ -85,6 +87,14 @@ async function pick(options: OpenDialogOptions): Promise<string | null> {
   return filePaths[0] ?? null
 }
 
+function systemInfo(): SystemInfo {
+  return {
+    totalMemoryGb: Math.round(totalmem() / BYTES_PER_GB),
+    cpus: cpus().length,
+    os: `${type()} ${release()} ${process.arch}`,
+  }
+}
+
 function opens(opened: Case, recent: RecentCases): void {
   caseFolder = opened.folder
   recent.add(opened.folder)
@@ -132,6 +142,7 @@ app.whenReady().then(() => {
     () => TEST_CASE ?? pick({ properties: ['openDirectory', 'createDirectory'] }),
   )
   ipcMain.handle('recent-cases', () => recent.list())
+  ipcMain.handle('system-info', systemInfo)
   setMenu()
   createWindow()
 })

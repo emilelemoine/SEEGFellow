@@ -27,7 +27,7 @@ import { fileName } from './files'
 import type { Plane } from './planes'
 import { distance } from './vector'
 
-export type Sheet = 'new-case' | 'keys'
+export type Sheet = 'new-case' | 'keys' | 'diagnostics'
 export type View = Plane | 'four' | 'along' | '3d'
 export type Mode = 'browse' | 'add-electrode' | 'align' | 'review'
 export type Labels = 'none' | 'electrodes' | 'contacts'

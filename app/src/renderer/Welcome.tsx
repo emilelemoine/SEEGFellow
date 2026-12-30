@@ -32,6 +32,12 @@ export function Welcome() {
           </ul>
         </section>
       )}
+      <button
+        className="welcome-diagnostics quiet"
+        onClick={() => setState({ sheet: 'diagnostics' })}
+      >
+        Diagnostics
+      </button>
     </div>
   )
 }

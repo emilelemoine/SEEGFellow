@@ -120,6 +120,17 @@ export interface Ping {
   protocol: number
 }
 
+/** What the engine finds on this computer. */
+export interface Diagnosis {
+  engine_version: string
+  python: string
+  platform: string
+  /** Each package's version, or "missing". */
+  packages: Record<string, string>
+  models_found: boolean
+  temp_writable: boolean
+}
+
 export interface JobStarted {
   job: string
 }
@@ -167,6 +178,12 @@ export interface StoppedEvent {
 
 export type EngineEvent = JobEvent | StoppedEvent
 
+export interface SystemInfo {
+  totalMemoryGb: number
+  cpus: number
+  os: string
+}
+
 /** What the preload script puts on `window.seeg`. */
 export interface SeegApi {
   request<T>(method: string, params?: unknown): Promise<T>
@@ -174,4 +191,5 @@ export interface SeegApi {
   pickFile(): Promise<string | null>
   pickFolder(): Promise<string | null>
   recentCases(): Promise<string[]>
+  systemInfo(): Promise<SystemInfo>
 }

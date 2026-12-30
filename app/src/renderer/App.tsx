@@ -1,3 +1,4 @@
+import { Diagnostics } from './Diagnostics'
 import { ElectrodeDetail } from './ElectrodeDetail'
 import { ElectrodeList } from './ElectrodeList'
 import { ErrorBar } from './ErrorBar'
@@ -31,6 +32,7 @@ export function App() {
       <StatusBar />
       {sheet === 'new-case' && <NewCase />}
       {sheet === 'keys' && <KeyHelp />}
+      {sheet === 'diagnostics' && <Diagnostics />}
     </div>
   )
 }

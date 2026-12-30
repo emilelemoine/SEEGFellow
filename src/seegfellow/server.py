@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import inspect
 import io
 import json
 import os
+import platform
 import shutil
 import sys
+import tempfile
 import threading
 import traceback
 import uuid
@@ -58,6 +61,7 @@ SEGMENTATION_FILE = "anatomy/segmentation.nii.gz"
 SURFACE_FILES = {"lh": "derived/lh.gii", "rh": "derived/rh.gii"}
 HEAD_BLUR_VOXELS = 1.0
 SYNTHSEG_FOLDER = "synthseg"  # in the models folder
+PACKAGES = ("numpy", "scipy", "nibabel", "SimpleITK", "onnxruntime", "skimage")
 NO_MODELS = "Brain region models are not installed in this copy of the app."
 NO_BRAIN = "No brain was found in the T1. Check that the right scan was chosen as the T1."
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
@@ -90,7 +94,7 @@ class Server:
     """Answers requests about the one open case."""
 
     def __init__(self, models_dir: Path | None, out: TextIO):
-        self._models_dir = models_dir
+        self._synthseg_dir = (models_dir or Path()) / SYNTHSEG_FOLDER
         self._out = out
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()  # held while the case is read or changed
@@ -98,6 +102,7 @@ class Server:
         self.jobs = JobRunner(self._write, self._lock)
         self._methods: dict[str, Callable[..., Any]] = {
             "ping": self._ping,
+            "diagnose": self._diagnose,
             "case.create": self._case_create,
             "case.open": self._case_open,
             "case.close": self._case_close,
@@ -184,6 +189,17 @@ class Server:
 
     def _ping(self) -> dict:
         return {"engine_version": __version__, "protocol": PROTOCOL_VERSION}
+
+    def _diagnose(self) -> dict:
+        """What the engine finds on this computer. Names no case and no file."""
+        return {
+            "engine_version": __version__,
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "packages": {name: _package_version(name) for name in PACKAGES},
+            "models_found": self._has_models(),
+            "temp_writable": _is_temp_writable(),
+        }
 
     def _case_create(self, folder: str, name: str, t1: str, ct: str) -> dict:
         case_folder = Path(folder)
@@ -514,13 +530,18 @@ class Server:
 
     def _segmentation_run(self) -> dict:
         store = self._case().store
-        models = (self._models_dir or Path()) / SYNTHSEG_FOLDER
-        try:
-            require_models(models)
-        except FileNotFoundError as error:
-            raise JobError("no_models", NO_MODELS) from error
+        if not self._has_models():
+            raise JobError("no_models", NO_MODELS)
         t1 = store.folder / store.scan("t1").file
-        return {"job": self._submit_segmentation("regions", run_synthseg, t1, models)}
+        job = self._submit_segmentation("regions", run_synthseg, t1, self._synthseg_dir)
+        return {"job": job}
+
+    def _has_models(self) -> bool:
+        try:
+            require_models(self._synthseg_dir)
+        except FileNotFoundError:
+            return False
+        return True
 
     def _submit_segmentation(
         self, name: str, target: Callable[..., dict], source: Path, *args: Any
@@ -657,6 +678,22 @@ class Server:
 
     def _electrodes_json(self) -> dict:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
+
+
+def _package_version(name: str) -> str:
+    try:
+        return importlib.import_module(name).__version__
+    except ImportError:
+        return "missing"
+
+
+def _is_temp_writable() -> bool:
+    try:
+        with tempfile.TemporaryFile() as file:
+            file.write(b"x")
+    except OSError:
+        return False
+    return True
 
 
 def _is_same_place(proposal: Electrode, other: Electrode) -> bool:

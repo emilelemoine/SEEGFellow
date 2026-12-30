@@ -17,6 +17,7 @@ const api: SeegApi = {
   pickFile: () => ipcRenderer.invoke('pick-file'),
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   recentCases: () => ipcRenderer.invoke('recent-cases'),
+  systemInfo: () => ipcRenderer.invoke('system-info'),
 }
 
 contextBridge.exposeInMainWorld('seeg', api)

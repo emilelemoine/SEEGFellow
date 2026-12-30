@@ -258,6 +258,11 @@ button:disabled {
   white-space: nowrap;
 }
 
+.welcome-diagnostics {
+  margin-top: 36px;
+}
+
+.welcome-diagnostics:hover,
 .welcome li button:hover {
   color: var(--selection);
 }
@@ -336,19 +341,27 @@ button:disabled {
   padding-top: 16px;
 }
 
-.key-help dl {
+.key-help dl,
+.diagnostics dl {
   display: grid;
   grid-template-columns: 180px 1fr;
   gap: 6px 16px;
   margin: 12px 0 0;
 }
 
-.key-help dt {
+.key-help dt,
+.diagnostics dt {
   color: var(--quiet);
 }
 
-.key-help dd {
+.key-help dd,
+.diagnostics dd {
   margin: 0;
+}
+
+.diagnostics dd {
+  user-select: text;
+  overflow-wrap: anywhere;
 }
 
 /* Top bar */

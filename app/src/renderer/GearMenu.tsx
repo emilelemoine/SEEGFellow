@@ -1,8 +1,11 @@
 import { Menu } from './Menu'
-import { findElectrodes } from './store'
+import { findElectrodes, setState } from './store'
 import { ViewSettings } from './ViewSettings'
 
-const ITEMS = [{ label: 'Find electrodes', run: findElectrodes }]
+const ITEMS = [
+  { label: 'Find electrodes', run: findElectrodes },
+  { label: 'Diagnostics', run: async () => setState({ sheet: 'diagnostics' }) },
+]
 
 export function GearMenu() {
   return (

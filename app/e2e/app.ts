@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const APP = resolve(import.meta.dirname, '..')
+/** The program of a packed app, to test that one and not the source. */
+const PACKED_APP = process.env.SEEGFELLOW_APP
 
 interface Fixtures {
   /** The folder of a demo case made for this test. */
@@ -26,7 +28,8 @@ export const test = base.extend<Fixtures>({
   },
   app: async ({ demo }, use) => {
     const app = await _electron.launch({
-      args: [APP, `--user-data-dir=${join(demo, '..', 'user-data')}`],
+      executablePath: PACKED_APP,
+      args: [...(PACKED_APP ? [] : [APP]), `--user-data-dir=${join(demo, '..', 'user-data')}`],
       env: { ...process.env, SEEGFELLOW_OPEN_CASE: demo } as Record<string, string>,
     })
     await use(app)

@@ -16,6 +16,8 @@ const api: SeegApi = {
   },
   pickFile: () => ipcRenderer.invoke('pick-file'),
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  pickPlan: () => ipcRenderer.invoke('pick-plan'),
+  findPatientFiles: (folder: string) => ipcRenderer.invoke('find-patient-files', folder),
   recentCases: () => ipcRenderer.invoke('recent-cases'),
   systemInfo: () => ipcRenderer.invoke('system-info'),
 }

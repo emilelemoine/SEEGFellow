@@ -14,6 +14,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Case, EngineError, EngineEvent, SystemInfo } from '../shared/protocol'
 import { EngineClient } from './engine'
+import { findPatientFiles } from './patientFiles'
 import { RecentCases } from './recent'
 
 const ENGINE_PROGRAM = process.platform === 'win32' ? 'seegfellow-engine.exe' : 'seegfellow-engine'
@@ -142,6 +143,10 @@ app.whenReady().then(() => {
     'pick-folder',
     () => TEST_CASE ?? pick({ properties: ['openDirectory', 'createDirectory'] }),
   )
+  ipcMain.handle('pick-plan', () =>
+    pick({ properties: ['openFile'], filters: [{ name: 'ROSA robot plan', extensions: ['ros'] }] }),
+  )
+  ipcMain.handle('find-patient-files', (_, folder: string) => findPatientFiles(folder))
   ipcMain.handle('recent-cases', () => recent.list())
   ipcMain.handle('system-info', systemInfo)
   setMenu()

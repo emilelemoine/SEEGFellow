@@ -12,11 +12,13 @@ from typing import Literal
 
 import numpy as np
 
-from seegfellow.model import Electrode, Point
+from seegfellow.model import Electrode, PlannedElectrode, Point
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+NO_PLAN_SCHEMA = 3  # there were no robot plans
 NO_SIDES_SCHEMA = 2  # electrodes had no side, and their order meant nothing
 T1_SPACE_SCHEMA = 1  # the T1 was the fixed scan, and electrodes were in its space
+READABLE_SCHEMAS = (T1_SPACE_SCHEMA, NO_SIDES_SCHEMA, NO_PLAN_SCHEMA, SCHEMA_VERSION)
 CASE_FILE = "case.json"
 UNDO_DEPTH = 50
 
@@ -63,6 +65,7 @@ class CaseData:
     next_electrode: int = 1  # next number for an electrode id
     next_scan: int = 1  # next number for an added scan id; ids are never reused
     proposed: bool = False  # true once an electrodes.propose job has finished
+    plan: list[PlannedElectrode] = field(default_factory=list)  # of the robot, if one was read
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -71,17 +74,24 @@ class CaseData:
     def from_json(cls, data: dict) -> CaseData:
         scans = [Scan(**scan) for scan in data["scans"]]
         electrodes = [Electrode.from_json(electrode) for electrode in data["electrodes"]]
-        return cls(**{**data, "scans": scans, "electrodes": electrodes})
+        plan = [PlannedElectrode.from_json(planned) for planned in data.get("plan", [])]
+        return cls(**{**data, "scans": scans, "electrodes": electrodes, "plan": plan})
+
+
+@dataclass(frozen=True)
+class _Checkpoint:
+    electrodes: list[Electrode]
+    plan: list[PlannedElectrode]
 
 
 class CaseStore:
-    """The open case, and the undo history of its electrodes."""
+    """The open case, and the undo history of its electrodes and their plan."""
 
     def __init__(self, folder: Path, data: CaseData):
         self.folder = folder
         self.data = data
-        self._undo: deque[list[Electrode]] = deque(maxlen=UNDO_DEPTH)
-        self._redo: list[list[Electrode]] = []
+        self._undo: deque[_Checkpoint] = deque(maxlen=UNDO_DEPTH)
+        self._redo: list[_Checkpoint] = []
 
     @classmethod
     def create(cls, folder: Path, name: str) -> CaseStore:
@@ -101,7 +111,7 @@ class CaseStore:
         except (OSError, ValueError) as error:
             raise CaseError("The case file could not be read.") from error
         schema = data.get("schema") if isinstance(data, dict) else None
-        if schema not in (T1_SPACE_SCHEMA, NO_SIDES_SCHEMA, SCHEMA_VERSION):
+        if schema not in READABLE_SCHEMAS:
             raise CaseError("This case was made with another version of the app.")
         try:
             if schema == T1_SPACE_SCHEMA:
@@ -129,25 +139,31 @@ class CaseStore:
         return found
 
     def checkpoint(self) -> None:
-        """Remember the electrodes as they are. Call before changing them."""
-        self._undo.append(copy.deepcopy(self.data.electrodes))
+        """Remember the electrodes and the plan as they are. Call before changing them."""
+        self._undo.append(copy.deepcopy(self._current()))
         self._redo.clear()
 
     def undo(self) -> bool:
         """Go back to the last checkpoint. False when there is none."""
         if not self._undo:
             return False
-        self._redo.append(self.data.electrodes)
-        self.data.electrodes = self._undo.pop()
+        self._redo.append(self._current())
+        self._restore(self._undo.pop())
         return True
 
     def redo(self) -> bool:
         """Take back the last undo. False when there is none."""
         if not self._redo:
             return False
-        self._undo.append(self.data.electrodes)
-        self.data.electrodes = self._redo.pop()
+        self._undo.append(self._current())
+        self._restore(self._redo.pop())
         return True
+
+    def _current(self) -> _Checkpoint:
+        return _Checkpoint(self.data.electrodes, self.data.plan)
+
+    def _restore(self, checkpoint: _Checkpoint) -> None:
+        self.data.electrodes, self.data.plan = checkpoint.electrodes, checkpoint.plan
 
 
 def require_free(folder: Path) -> None:

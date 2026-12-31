@@ -297,7 +297,7 @@ button:disabled {
 
 .sheet-row {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 76px 1fr;
   gap: 8px;
   align-items: center;
   padding: 12px 0;
@@ -332,6 +332,10 @@ button:disabled {
 
 .sheet > .row-error {
   padding-top: 12px;
+}
+
+.sheet-note {
+  padding-top: 8px;
 }
 
 .sheet-actions {

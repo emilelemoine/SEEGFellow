@@ -42,6 +42,7 @@ from seegfellow.model import SIDES, Electrode, PlacementParams, Side
 from seegfellow.order import head_middle, put, with_electrode
 from seegfellow.path import Path3D
 from seegfellow.registration import register_rigid
+from seegfellow.robot import InvalidPlan, match_plan, read_plan, with_plan_names
 from seegfellow.scans import InvalidScan, check_ct, import_scan
 from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
@@ -65,6 +66,9 @@ HEAD_BLUR_VOXELS = 1.0
 SYNTHSEG_FOLDER = "synthseg"  # in the models folder
 PACKAGES = ("numpy", "scipy", "nibabel", "SimpleITK", "onnxruntime", "skimage")
 NO_MODELS = "Brain region models are not installed in this copy of the app."
+PLAN_MISFIT = (
+    "This plan does not fit the electrodes in the CT. Check that it is the plan of this patient."
+)
 NO_BRAIN = "No brain was found in the T1. Check that the right scan was chosen as the T1."
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
@@ -138,6 +142,7 @@ class Server:
             "scan.accept_alignment": self._scan_accept_alignment,
             "scan.remove": self._scan_remove,
             "electrodes.propose": self._electrodes_propose,
+            "plan.import": self._plan_import,
             "electrode.add": self._electrode_add,
             "electrode.update": self._electrode_update,
             "electrode.refit": self._electrode_refit,
@@ -226,7 +231,9 @@ class Server:
             "temp_writable": _is_temp_writable(),
         }
 
-    def _case_create(self, folder: str, name: str, t1: str, ct: str) -> dict:
+    def _case_create(
+        self, folder: str, name: str, t1: str, ct: str, ros: str | None = None
+    ) -> dict:
         case_folder = Path(folder)
         require_free(case_folder)
         self.jobs.cancel_all()
@@ -242,7 +249,7 @@ class Server:
         job = self.jobs.submit(
             "create",
             import_case,
-            prepare=lambda: (partial, name, Path(t1), Path(ct)),
+            prepare=lambda: (partial, name, Path(t1), Path(ct), Path(ros) if ros else None),
             on_done=on_done,
             cleanup=lambda: shutil.rmtree(partial, ignore_errors=True),
         )
@@ -401,11 +408,27 @@ class Server:
             electrode.id = f"e{data.next_electrode}"
             data.next_electrode += 1
             data.electrodes = with_electrode(data.electrodes, electrode, result["head_middle"])
+        data.electrodes = with_plan_names(data.electrodes, data.plan)
         data.proposed = True
         case.spots = spots
         self._refresh_regions()
         case.store.save()
         return self._electrodes_json()
+
+    def _plan_import(self, path: str) -> dict:
+        """Name the electrodes by a robot plan, and keep the plan for those found later."""
+        store = self._case().store
+        try:
+            plan = read_plan(Path(path))
+        except InvalidPlan as error:
+            raise JobError("bad_request", str(error)) from error
+        if store.data.electrodes and not match_plan(store.data.electrodes, plan):
+            raise JobError("bad_request", PLAN_MISFIT)
+        store.checkpoint()
+        store.data.plan = plan
+        store.data.electrodes = with_plan_names(store.data.electrodes, plan)
+        store.save()
+        return self._plan_json()
 
     def _electrode_add(self, target: list[float], entry: list[float]) -> dict:
         if target == entry:
@@ -419,6 +442,7 @@ class Server:
         store.checkpoint()
         data.next_electrode += 1
         data.electrodes = with_electrode(data.electrodes, electrode, head_middle(self._ct()))
+        data.electrodes = with_plan_names(data.electrodes, data.plan)
         self._refresh_regions()
         store.save()
         return {"added": electrode.id, **self._electrodes_json()}
@@ -649,7 +673,7 @@ class Server:
     def _save_restored(self) -> dict:
         self._refresh_regions()
         self._case().store.save()
-        return self._electrodes_json()
+        return self._plan_json()
 
     def _ct(self) -> Volume:
         case = self._case()
@@ -702,6 +726,10 @@ class Server:
             **self._electrodes_json(),
         }
 
+    def _plan_json(self) -> dict:
+        plan = [asdict(planned) for planned in self._case().store.data.plan]
+        return {"plan": plan, **self._electrodes_json()}
+
     def _electrodes_json(self) -> dict:
         return {"electrodes": [e.to_json() for e in self._case().store.data.electrodes]}
 
@@ -732,10 +760,20 @@ def _is_same_place(proposal: Electrode, other: Electrode) -> bool:
 
 
 def import_case(
-    folder: Path, name: str, t1: Path, ct: Path, progress: Callable[[float, str], None]
+    folder: Path,
+    name: str,
+    t1: Path,
+    ct: Path,
+    ros: Path | None,
+    progress: Callable[[float, str], None],
 ) -> dict:
-    """Job: write a new case with its two scans."""
+    """Job: write a new case with its two scans, and the electrodes of a robot plan."""
     store = CaseStore.create(folder, name)
+    if ros:
+        try:
+            store.data.plan = read_plan(ros)
+        except InvalidPlan as error:
+            raise JobError("invalid_plan", str(error), field="ros") from error
     sources = (
         (0.0, t1, Scan.unaligned("t1", "T1", "t1")),
         (0.3, ct, Scan.unaligned("ct", "CT", "ct")),

@@ -18,7 +18,7 @@ from scipy import ndimage
 
 from seegfellow.jobs import SPAWN, JobRunner
 from seegfellow.path import Path3D
-from seegfellow.phantom import head_to_t1, make_phantom_case
+from seegfellow.phantom import HEAD_ELECTRODES, head_to_t1, make_phantom_case
 from seegfellow.server import Server, claim_protocol_stream, claim_request_stream
 
 JOB_SECONDS = 0.2
@@ -59,6 +59,7 @@ def demo_case(tmp_path_factory):
 def case_folder(demo_case, tmp_path):
     """A copy of the demo case that the test may change."""
     shutil.copy(demo_case.with_name("demo-labels.nii.gz"), tmp_path / "labels.nii.gz")
+    shutil.copy(demo_case.with_name("demo.ros"), tmp_path / "demo.ros")
     return shutil.copytree(demo_case, tmp_path / "demo")
 
 
@@ -159,6 +160,76 @@ def test_case_reopens_identical(demo_case, tmp_path, server, wire):
     assert [scan["id"] for scan in created["scans"]] == ["t1", "ct"]
     assert call(server, "case.open", folder=str(tmp_path / "made")) == created
     assert [path.name for path in tmp_path.iterdir()] == ["made"]
+
+
+def planned_names(electrodes: list[dict]) -> list[str]:
+    """What the plan of the demo case calls each electrode, by where its deepest contact is."""
+    deep_ends = np.array([electrode.target for electrode in HEAD_ELECTRODES])
+    nearest = [np.argmin(np.linalg.norm(deep_ends - positions(e)[0], axis=1)) for e in electrodes]
+    return [("P", "J", "P'", "J'")[index] for index in nearest]
+
+
+def test_a_new_case_takes_the_names_of_its_robot_plan(demo_case, tmp_path, server, wire):
+    sources = {scan: str(demo_case / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
+    sources["ros"] = str(demo_case.with_name("demo.ros"))
+    folder = tmp_path / "made"
+
+    job = call(server, "case.create", folder=str(folder), name="Made", **sources)["job"]
+    events_until(wire, job, "done")
+    found = propose(server, wire)
+
+    assert [e["name"] for e in found] == planned_names(found)
+    first = found[0]
+    call(server, "electrode.delete", id=first["id"])
+    ends = {end: first[end] for end in ("target", "entry")}
+    added = call(server, "electrode.add", **ends)
+    assert [e["name"] for e in added["electrodes"]] == planned_names(added["electrodes"])
+    again = call(server, "case.open", folder=str(folder))
+    assert again["electrodes"] == added["electrodes"]
+    assert len(again["plan"]) == 4
+
+
+def test_a_file_that_is_no_plan_makes_no_case(demo_case, tmp_path, server, wire):
+    sources = {scan: str(demo_case / "scans" / f"{scan}.nii.gz") for scan in ("t1", "ct")}
+    folder = tmp_path / "made"
+
+    params = {"folder": str(folder), "name": "Made", **sources, "ros": sources["ct"]}
+    job = call(server, "case.create", **params)["job"]
+
+    assert events_until(wire, job, "failed")[-1]["error"]["field"] == "ros"
+    call(server, "case.close")  # waits for the job to be gone
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_imported_plan_keeps_typed_names_and_is_undone_whole(case_folder, server, wire):
+    opened = call(server, "case.open", folder=str(case_folder))
+    typed = call(server, "electrode.update", id=propose(server, wire)[0]["id"], name="LA")
+    before = call(server, "undo") and call(server, "redo")
+
+    imported = call(server, "plan.import", path=str(case_folder.with_name("demo.ros")))
+
+    expected = planned_names(imported["electrodes"])
+    assert [e["planned_name"] for e in imported["electrodes"]] == expected
+    assert [e["name"] for e in imported["electrodes"]] == ["LA", *expected[1:]]
+    assert typed["planned_name"] == "" and opened["plan"] == []
+    assert call(server, "undo") == before
+    assert call(server, "redo") == imported
+
+
+def test_a_plan_that_does_not_fit_changes_nothing(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    propose(server, wire)
+    file = case_folder.with_name("demo.ros")
+    lines = file.read_text().splitlines()
+    kept = [line for line in lines if not line.startswith(("P^", "J^"))]
+    kept[kept.index("4")] = "2"
+    file.write_text("\n".join(kept))
+    before = (case_folder / "case.json").read_bytes()
+
+    reply = server.handle({"id": 1, "method": "plan.import", "params": {"path": str(file)}})
+
+    assert "does not fit" in reply["error"]["message"]
+    assert (case_folder / "case.json").read_bytes() == before
 
 
 def test_cancelled_job_leaves_the_case_unchanged(case_folder, server, wire):

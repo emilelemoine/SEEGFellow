@@ -43,6 +43,17 @@ class PlacementParams:
     near_other_mm: float = 2.0
 
 
+@dataclass(frozen=True)
+class PlannedElectrode:
+    name: str
+    entry: Point  # mm, R-A-S axes, in the plan's own space
+    target: Point
+
+    @classmethod
+    def from_json(cls, data: dict) -> PlannedElectrode:
+        return cls(data["name"], tuple(data["entry"]), tuple(data["target"]))
+
+
 @dataclass
 class Contact:
     number: int  # 1 = deepest
@@ -69,6 +80,7 @@ class Electrode:
     number_offset: int = 0  # added to every number
     side: Side | None = None  # of the head; None until it is put in the list
     touched: bool = False  # true once any electrode or contact method changed it
+    planned_name: str = ""  # in the robot's plan; "" when the plan does not hold it
 
     def to_json(self) -> dict:
         return asdict(self)

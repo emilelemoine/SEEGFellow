@@ -11,6 +11,7 @@ from scipy import ndimage
 from scipy.spatial.transform import Rotation
 
 from seegfellow.case import CaseStore, Scan
+from seegfellow.robot import SECTION
 from seegfellow.volume import Volume, save_volume
 
 AIR_HU = -1024.0
@@ -308,12 +309,15 @@ HEAD_ELECTRODES = (
     PhantomElectrode((-5.0, -9.0, 4.0), (-1.0, -0.2, 0.15), n_contacts=6, bolt_mm=8.0),
     PhantomElectrode((-5.0, 12.0, -4.0), (-1.0, 0.15, -0.1), n_contacts=6, bolt_mm=8.0),
 )
+HEAD_PLAN_NAMES = ("P^Back-Mid", "J^Front-Mid", "P'^Back-Mid", "J'^Front-Mid")
+PLAN_PAST_SKULL_MM = 12.0  # how far a planned entry lies beyond the last contact
 
 
 def make_phantom_case(folder: Path) -> None:
     """A case with a CT and a T1 of one head, not aligned to each other, and no electrodes.
 
-    Labels of the brain on the T1 grid go beside the folder, in `<folder name>-labels.nii.gz`.
+    Beside the folder go labels of the brain on the T1 grid, in `<folder name>-labels.nii.gz`,
+    and a robot's plan of the electrodes, in `<folder name>.ros`.
     """
     store = CaseStore.create(folder, folder.name)
     t1, labels = _t1_and_labels()
@@ -327,6 +331,20 @@ def make_phantom_case(folder: Path) -> None:
         store.data.scans.append(scan)
     store.save()
     save_volume(labels, folder.with_name(f"{folder.name}-labels.nii.gz"))
+    write_plan(folder.with_name(f"{folder.name}.ros"), HEAD_ELECTRODES, HEAD_PLAN_NAMES)
+
+
+def write_plan(file: Path, electrodes: Sequence[PhantomElectrode], names: Sequence[str]) -> None:
+    """A `.ros` file with the electrodes in the space of the T1, as the robot's planning has it."""
+    matrix = head_to_t1()
+    lines = ["[BEGIN]", SECTION, str(len(electrodes))]
+    for name, electrode in zip(names, electrodes, strict=True):
+        length = electrode.arc_positions()[-1] + PLAN_PAST_SKULL_MM
+        ends = (matrix[:3, :3] @ electrode.point(s) + matrix[:3, 3] for s in (length, 0.0))
+        entry, target = (f"1 {-r:.6f} {-a:.6f} {s:.6f}" for r, a, s in ends)
+        lines += [f"{name} 0 255 {entry} {target} 200.000000 6.000000", "[ELLIPS]", "0"]
+    lines += ["[MARKER]", "0", "[END]"]
+    file.write_text("\r\n".join(lines) + "\r\n", encoding="ascii", newline="")
 
 
 def head_to_t1() -> np.ndarray:

@@ -16,6 +16,7 @@ import type {
   JobStarted,
   Matrix,
   Placement,
+  PlanAndElectrodes,
   Point,
   Scan,
   Side,
@@ -51,6 +52,7 @@ export interface NewCaseParams {
   name: string
   t1: string
   ct: string
+  ros: string | null
 }
 
 export interface State {
@@ -461,6 +463,18 @@ export function reviewAndGoOn(): void {
   if (next) selectElectrode(next.id)
 }
 
+export async function pickAndImportPlan(): Promise<void> {
+  const path = await window.seeg.pickPlan()
+  if (!path) return
+  const named = await ask<PlanAndElectrodes>('plan.import', { path })
+  if (named) takePlanAndElectrodes(named)
+}
+
+function takePlanAndElectrodes({ plan, electrodes }: PlanAndElectrodes): void {
+  if (state.case) setState({ case: { ...state.case, plan } })
+  setElectrodes(electrodes)
+}
+
 export function startAdding(): void {
   leaveAligning()
   const view = showsSlices(state.view) ? state.view : 'axial'
@@ -662,8 +676,8 @@ export async function deleteElectrode(id: string): Promise<void> {
 }
 
 export async function undoOrRedo(method: 'undo' | 'redo'): Promise<void> {
-  const result = await ask<ElectrodeList>(method)
-  if (result) setElectrodes(result.electrodes)
+  const result = await ask<PlanAndElectrodes>(method)
+  if (result) takePlanAndElectrodes(result)
 }
 
 /** Every method that changes one electrode answers with it. */

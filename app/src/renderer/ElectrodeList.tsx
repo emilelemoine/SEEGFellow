@@ -10,11 +10,12 @@ import {
   useState,
 } from 'react'
 import type { Electrode, Side } from '../shared/protocol'
-import { electrodeColor, flagText, placeAmongOthers } from './electrodes'
+import { electrodeColor, flagText, missingFromCt, placeAmongOthers } from './electrodes'
 import { ElectrodeMeasurement } from './ElectrodeMeasurement'
 import { showContextMenu } from './Menu'
 import {
   moveElectrode,
+  pickAndImportPlan,
   selectElectrode,
   setState,
   startAdding,
@@ -36,9 +37,11 @@ interface Drop {
 }
 
 export function ElectrodeList() {
-  const electrodes = useStore((s) => s.case?.electrodes) ?? []
+  const opened = useStore((s) => s.case)
+  const electrodes = opened?.electrodes ?? []
   const isFinding = useStore((s) => s.jobs.some((job) => job.name === 'propose'))
   const isEmpty = electrodes.length === 0
+  const missing = opened && !isEmpty ? missingFromCt(opened) : []
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -119,9 +122,17 @@ export function ElectrodeList() {
           No electrodes found. Press N and click the deepest contact, then the entry point.
         </p>
       )}
+      {missing.length > 0 && (
+        <p className="list-note quiet">Planned, not found in the CT: {missing.join(', ')}</p>
+      )}
       <button className="add-electrode" title="N" onClick={startAdding}>
         + Add electrode
       </button>
+      {!isEmpty && (
+        <button className="add-electrode" onClick={() => void pickAndImportPlan()}>
+          Names from robot plan...
+        </button>
+      )}
     </>
   )
 }
@@ -136,7 +147,7 @@ interface RowProps {
 }
 
 function Row({ electrode, isDragged, onDragStart, ...handlers }: RowProps) {
-  const { id, name, contacts, flags, reviewed } = electrode
+  const { id, name, planned_name: plannedName, contacts, flags, reviewed } = electrode
   const isSelected = useStore((s) => s.electrodeId === id)
   const isHidden = useStore((s) => s.hidden.has(id))
   const isRenaming = useStore((s) => s.renaming === id)
@@ -170,6 +181,11 @@ function Row({ electrode, isDragged, onDragStart, ...handlers }: RowProps) {
         >
           {name || 'unnamed'}
         </button>
+      )}
+      {plannedName && plannedName !== name && (
+        <span className="quiet" title="The robot plan has another name for this electrode">
+          plan: {plannedName}
+        </span>
       )}
       <span className="row-count">{contacts.length}</span>
       <span

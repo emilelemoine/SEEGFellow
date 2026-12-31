@@ -6,6 +6,12 @@ post-implant CT.
 - It finds the electrodes in the CT, measures each contact on its metal, and only then
   numbers them, from the deepest outward. A contact it had to estimate is marked, and an
   electrode with something odd about it carries a warning.
+- It can name the electrodes by the plan of a ROSA robot, a `.ros` file. The plan only gives
+  names: contacts are still found and counted in the CT, and an electrode more than 10 mm from
+  its plan stays unnamed. A name you typed stays, with the planned one beside it.
+- A new case can be filled in from a patient's folder. The app looks in it for a folder or
+  NIfTI file called `T1` or `rT1`, one called `CT` or `rCT`, and a `.ros` file. It takes the
+  one without the `r` if both are there, and no `.ros` file if there are several.
 - The list has the left electrodes, then the right ones, each from front to back. Drag one to
   change its place.
 - Review mode shows the CT straightened along one electrode at a time, to check and correct
@@ -37,7 +43,8 @@ uv run python scripts/make_demo_case.py ~/seeg-demo
 
 The brain regions of that case are in `~/seeg-demo-labels.nii.gz`. Load them with
 Regions, "Import a segmentation file...", then align the T1 with Align, "Run automatic".
-SynthSeg finds no brain in a synthetic head.
+SynthSeg finds no brain in a synthetic head. A robot plan of that case is in `~/seeg-demo.ros`:
+choose "Names from robot plan..." under the list.
 
 Press `?` in the app for all keys.
 

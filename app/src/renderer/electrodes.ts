@@ -1,6 +1,6 @@
 /** Electrodes in words and colours. */
 
-import type { Contact, Electrode, Flag } from '../shared/protocol'
+import type { Case, Contact, Electrode, Flag } from '../shared/protocol'
 import type { Labels } from './store'
 
 const PALETTE_SIZE = 12
@@ -31,6 +31,12 @@ export function flagText(flag: Flag, electrode: Electrode): string {
     case 'near_other':
       return 'another electrode is within 2 mm'
   }
+}
+
+/** The planned electrodes that no electrode in the CT is, by either of its names. */
+export function missingFromCt({ plan, electrodes }: Case): string[] {
+  const present = new Set(electrodes.flatMap(({ name, planned_name }) => [name, planned_name]))
+  return plan.map(({ name }) => name).filter((name) => !present.has(name))
 }
 
 export function countText({ contacts }: Electrode): string {

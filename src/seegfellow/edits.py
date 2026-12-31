@@ -97,6 +97,7 @@ def merge_refit(old: Electrode, new: Electrode, keep_manual: bool) -> Electrode:
         spacing_hint_mm=old.spacing_hint_mm,
         number_offset=old.number_offset,
         touched=old.touched,
+        planned_name=old.planned_name,
         reviewed=False,
     )
     reach = (new.spacing_mm or DEFAULT_SPACING_MM) / 2

@@ -50,6 +50,14 @@ export interface Electrode {
   reviewed: boolean
   number_offset: number
   touched: boolean
+  /** In the robot's plan; empty when the plan does not hold it. */
+  planned_name: string
+}
+
+export interface PlannedElectrode {
+  name: string
+  entry: Point
+  target: Point
 }
 
 export interface Segmentation {
@@ -74,6 +82,8 @@ export interface Case {
   next_electrode: number
   next_scan: number
   proposed: boolean
+  /** Of the robot; empty when none was read. */
+  plan: PlannedElectrode[]
 }
 
 export interface Frame {
@@ -140,6 +150,11 @@ export interface ElectrodeList {
   electrodes: Electrode[]
 }
 
+/** What undo, redo and reading a plan give. */
+export interface PlanAndElectrodes extends ElectrodeList {
+  plan: PlannedElectrode[]
+}
+
 export interface AddedElectrode extends ElectrodeList {
   added: string
 }
@@ -184,12 +199,22 @@ export interface SystemInfo {
   os: string
 }
 
+/** What a new case needs, as found in a patient's folder. Null: not there, or not clear which. */
+export interface PatientFiles {
+  t1: string | null
+  ct: string | null
+  ros: string | null
+}
+
 /** What the preload script puts on `window.seeg`. */
 export interface SeegApi {
   request<T>(method: string, params?: unknown): Promise<T>
   onEvent(listener: (event: EngineEvent) => void): () => void
   pickFile(): Promise<string | null>
   pickFolder(): Promise<string | null>
+  pickPlan(): Promise<string | null>
+  /** Rejects when the folder cannot be read. */
+  findPatientFiles(folder: string): Promise<PatientFiles>
   recentCases(): Promise<string[]>
   systemInfo(): Promise<SystemInfo>
 }

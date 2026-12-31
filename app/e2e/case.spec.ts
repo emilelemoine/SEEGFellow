@@ -1,8 +1,13 @@
 import { expect } from '@playwright/test'
 import { test } from './app'
 
+/** The first start of the packed app is slow on GitHub's Windows computers. */
+const FIRST_START_MS = 30_000
+
 test('an opened case shows its two scans and a canvas', async ({ page }) => {
-  await expect(page.locator('.chip:not(.add-scan)')).toHaveText(['T1', 'CT'])
+  await expect(page.locator('.chip:not(.add-scan)')).toHaveText(['T1', 'CT'], {
+    timeout: FIRST_START_MS,
+  })
   await expect(page.locator('.slice-view canvas').first()).toBeVisible()
   await expect(page.getByText('Loading CT...')).toHaveCount(0)
   await expect(page.locator('.error-bar')).toHaveCount(0)

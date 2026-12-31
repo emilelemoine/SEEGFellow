@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+from statistics import median_low
 from typing import Literal
 
 import numpy as np
@@ -38,7 +39,9 @@ PATH_MARGIN_MM = 5.0  # path kept before contact 1, and past the last contact wi
 PATH_STEP_MM = 1.0
 ROUNDING_MM = 1e-6
 MIN_GAPS_FOR_SPACING = 2
-SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
+SINGLE_GAP_RATIO = 1.5  # gaps within this ratio of each other are the same spacing
+MIN_GROUPS = 3  # two groups have one wide gap, which can as well be a missed contact
+MIN_GROUP_CONTACTS = 4
 MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples solid metal by up to 7 %
 SHARED_TIP_BRIGHTNESS = 0.8  # of a typical contact; metal passing beside the tip gives up to 0.6
 TYPICAL_CONTACTS = 4  # the deepest ones, which are far from the bolt
@@ -101,16 +104,22 @@ def number_contacts(
 ) -> Numbering:
     """Number lobes from the deep end, estimating contacts the CT does not show separately.
 
-    The hints change numbers and flags, never a measured position.
+    The hints change numbers and flags, never a measured position. Wide gaps are part of the
+    electrode, and hold no contact, when the typed count is already there or the contacts
+    come in equal groups.
     """
     spacing = spacing_hint_mm if spacing_hint_mm is not None else _estimate_spacing(lobes)
     s, estimated = _split_merged(lobes, spacing)
     flags = {FLAG_MERGED} if any(lobe.kind == "merged" for lobe in lobes) else set()
 
+    has_built_in_gaps = len(s) == count_hint or _is_in_equal_groups(s, spacing)
+
     placed = [(s[0], 1, estimated[0])] if s else []
     for current, is_estimated in zip(s[1:], estimated[1:], strict=True):
         previous, number, _ = placed[-1]
         steps, is_whole = _whole_steps(current - previous, spacing, params)
+        if steps > 1 and has_built_in_gaps:
+            steps, is_whole = 1, False
         if not is_whole:
             flags.add(FLAG_UNEVEN)
         if steps > 1:
@@ -153,6 +162,7 @@ def propose_electrodes(
 
 
 def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:
+    """The usual gap. The smallest can be an exception, such as a tip contact set closer."""
     gaps = [
         after.s_mm - before.s_mm
         for before, after in pairwise(lobes)
@@ -160,7 +170,24 @@ def _estimate_spacing(lobes: Sequence[Lobe]) -> float | None:
     ]
     if len(gaps) < MIN_GAPS_FOR_SPACING:
         return None
-    return float(np.median([gap for gap in gaps if gap <= SINGLE_GAP_RATIO * min(gaps)]))
+    usual = median_low(gaps)
+    return float(np.median([gap for gap in gaps if _is_same_spacing(gap, usual)]))
+
+
+def _is_same_spacing(gap: float, other: float) -> bool:
+    return max(gap, other) <= SINGLE_GAP_RATIO * min(gap, other)
+
+
+def _is_in_equal_groups(s: Sequence[float], spacing: float | None) -> bool:
+    """Whether equal wide gaps cut the contacts into groups of one size, as 6 - 6 - 6."""
+    if spacing is None:
+        return False
+    gaps = np.diff(s)
+    wide = np.flatnonzero(gaps > SINGLE_GAP_RATIO * spacing)
+    if len(wide) < MIN_GROUPS - 1 or np.ptp(gaps[wide]) > spacing / 2:
+        return False
+    sizes = np.diff(np.concatenate(([0], wide + 1, [len(s)])))
+    return sizes[0] >= MIN_GROUP_CONTACTS and bool(np.all(sizes == sizes[0]))
 
 
 def _split_merged(lobes: Sequence[Lobe], spacing: float | None) -> tuple[list[float], list[bool]]:

@@ -112,6 +112,38 @@ def test_gap_that_is_not_whole_is_flagged_not_filled():
     assert FLAG_UNEVEN in electrode.flags
 
 
+@pytest.mark.parametrize("name", ["close_tip", "groups_of_6"])
+def test_gaps_built_into_an_electrode_are_not_filled(name):
+    (electrode,), (truth,) = place(name)
+
+    assert has_true_numbers(electrode, truth)
+    assert "estimated" not in sources(electrode).values()
+    assert FLAG_UNEVEN in electrode.flags
+
+
+def test_missing_contact_is_estimated_behind_a_close_tip():
+    (electrode,), (truth,) = place("close_tip_missing_5")
+
+    assert has_true_numbers(electrode, truth)
+    assert [n for n, source in sources(electrode).items() if source == "estimated"] == [5]
+
+
+def test_typed_count_that_the_ct_shows_leaves_gaps_empty():
+    (free,), (truth,) = place("wider_outside")
+    (typed,), _ = place("wider_outside", hints=[(len(truth), None)])
+
+    assert FLAG_GAP in free.flags
+    assert has_true_numbers(typed, truth)
+    assert "estimated" not in sources(typed).values()
+
+
+def test_typed_count_does_not_empty_the_place_of_a_missing_contact():
+    (electrode,), (truth,) = place("missing_5", hints=[(10, None)])
+
+    assert has_true_numbers(electrode, truth)
+    assert sources(electrode)[5] == "estimated"
+
+
 def test_typed_count_is_reported_not_forced():
     (electrode,), (truth,) = place("typed_count_10")
 

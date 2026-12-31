@@ -235,6 +235,19 @@ SOLID_CORE = replace(
     bolt_offset_mm=9.0,
     cap_mm=3.0,
 )
+# A tip contact set closer, then every gap twice as wide.
+CLOSE_TIP = replace(
+    STRAIGHT,
+    target=(-20.0, 10.0, -8.0),
+    n_contacts=9,
+    spacing_mm=3.0,
+    extra_gap=tuple((n, 3.0) for n in range(2, 9)),
+)
+WIDER_OUTSIDE = replace(CLOSE_TIP, extra_gap=tuple((n, 3.0) for n in range(5, 9)))
+GROUPS_OF_6 = replace(  # each gap between groups has the width of three spacings
+    STRAIGHT, target=(-30.0, 15.0, -12.0), n_contacts=18, extra_gap=((6, 7.0), (12, 7.0))
+)
+LONG_VOLUME = {"shape": (200, 200, 200)}
 BLOOMING = {"metal_hu": 60000.0, "blur_sigma_mm": 0.6}
 
 
@@ -274,6 +287,10 @@ SCENARIOS: dict[str, Scenario] = {
     "merged_3_4": Scenario((replace(STRAIGHT, merged=(3,)),)),
     "merged_in_pairs": Scenario((replace(STRAIGHT, n_contacts=8, merged=(1, 3, 5, 7)),)),
     "extra_gap_after_6": Scenario((replace(STRAIGHT, extra_gap=((6, 5.5),)),)),
+    "close_tip": Scenario((CLOSE_TIP,)),
+    "close_tip_missing_5": Scenario((replace(CLOSE_TIP, missing=(5,)),)),
+    "wider_outside": Scenario((WIDER_OUTSIDE,)),
+    "groups_of_6": Scenario((GROUPS_OF_6,), LONG_VOLUME),
     "typed_count_10": Scenario((replace(STRAIGHT, n_contacts=8),), hints=((10, None),)),
     "crossing": Scenario(_crossing_pair()),
     "parallel": Scenario(

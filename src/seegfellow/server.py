@@ -41,7 +41,7 @@ from seegfellow.edits import (
 )
 from seegfellow.export import write_viewer
 from seegfellow.jobs import JobError, JobRunner
-from seegfellow.model import SIDES, Electrode, PlacementParams, Side
+from seegfellow.model import FLAG_COUNT, SIDES, Electrode, PlacementParams, Side
 from seegfellow.order import head_middle, put, with_electrode
 from seegfellow.path import Path3D
 from seegfellow.registration import register_rigid
@@ -510,7 +510,7 @@ class Server:
         old = self._case().store.electrode(id)
         new = replace(old, **changes)
         if new.count_hint != old.count_hint:
-            new = with_count_flag(new)
+            new = self._with_typed_count(new)
         if new.spacing_hint_mm != old.spacing_hint_mm:
             new = self._refitted(new, keep_manual=True)
         return self._save_electrode(new)
@@ -722,6 +722,14 @@ class Server:
         fresh = self._measure(seed, others, (old.count_hint, old.spacing_hint_mm))
         fresh = shift_numbers(fresh, old.number_offset)
         return with_count_flag(merge_refit(old, fresh, keep_manual))
+
+    def _with_typed_count(self, electrode: Electrode) -> Electrode:
+        """Measured again if that gives the typed count; if not, no contact changes."""
+        flagged = with_count_flag(electrode)
+        if FLAG_COUNT not in flagged.flags:
+            return flagged
+        refitted = self._refitted(electrode, keep_manual=True)
+        return flagged if FLAG_COUNT in refitted.flags else refitted
 
     def _save_electrode(self, electrode: Electrode) -> dict:
         """Put a changed electrode in the case."""

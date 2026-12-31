@@ -425,6 +425,23 @@ def test_refit_request_keeps_shifted_numbers(case_folder, server, wire):
     assert numbers[0] == 2
 
 
+def test_a_typed_count_measures_again_only_if_that_gives_the_count(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    electrode = propose(server, wire)[0]
+    id, count = electrode["id"], len(electrode["contacts"])
+    halved = electrode["spacing_mm"] / 2
+    filled = call(server, "electrode.update", id=id, spacing_hint_mm=halved)
+    assert len(filled["contacts"]) == 2 * count - 1
+
+    other = call(server, "electrode.update", id=id, count_hint=count + 1)
+    assert other["contacts"] == filled["contacts"]
+    assert "count_mismatch" in other["flags"]
+
+    true = call(server, "electrode.update", id=id, count_hint=count)
+    np.testing.assert_allclose(positions(true), positions(electrode))
+    assert "count_mismatch" not in true["flags"]
+
+
 def test_added_electrode_takes_no_metal_from_an_existing_one(case_folder, server, wire):
     call(server, "case.open", folder=str(case_folder))
     existing = next(e for e in propose(server, wire) if e["id"] == "e1")

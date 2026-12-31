@@ -41,6 +41,22 @@ test('an electrode is dragged within its side and to the other, and undo takes i
   await expect.poll(() => idsOf(page, 'Right')).toEqual(['e1'])
 })
 
+test('an electrode let go right after it reaches its place is moved', async ({ page }) => {
+  await expect(page.locator('.row')).toHaveCount(4, { timeout: PROPOSALS_TIMEOUT_MS })
+  const transfer = await page.evaluateHandle(() => new DataTransfer())
+  await page.locator('[data-electrode="e1"]').dispatchEvent('dragstart', { dataTransfer: transfer })
+  await expect(page.locator('.row.dragged')).toHaveCount(1)
+
+  // Both in one task, as when the app is busy and the mouse is not.
+  await page.locator('[data-electrode="e2"]').evaluate((row) => {
+    const at = { clientY: row.getBoundingClientRect().top + 1, bubbles: true, cancelable: true }
+    row.dispatchEvent(new DragEvent('dragover', at))
+    row.dispatchEvent(new DragEvent('drop', at))
+  })
+
+  await expect.poll(() => idsOf(page, 'Left')).toEqual(['e4', 'e1', 'e2'])
+})
+
 test('locations are typed one contact after the other while the views change', async ({ page }) => {
   await expect(page.locator('.row')).toHaveCount(4, { timeout: PROPOSALS_TIMEOUT_MS })
   await page.locator('.row').first().click()

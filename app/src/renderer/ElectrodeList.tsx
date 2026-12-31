@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 import type { Electrode, Side } from '../shared/protocol'
 import { electrodeColor, flagText, missingFromCt, placeAmongOthers, planIsMisfit, SIDES } from './electrodes'
 import { ElectrodeMeasurement } from './ElectrodeMeasurement'
@@ -52,7 +53,9 @@ export function ElectrodeList() {
     if (!dragged) return
     event.preventDefault()
     event.stopPropagation()
-    if (drop?.side !== side || drop.at !== at) setDrop({ side, at })
+    if (drop?.side === side && drop.at === at) return
+    // React would apply this only later, and the drop may come before that.
+    flushSync(() => setDrop({ side, at }))
   }
   const dragOverRow = (event: DragEvent, side: Side, row: number) => {
     const { top, height } = event.currentTarget.getBoundingClientRect()

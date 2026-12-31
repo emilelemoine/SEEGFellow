@@ -23,6 +23,7 @@ import type {
   WideBlock,
 } from '../shared/protocol'
 import { shifted, turned } from './align'
+import { readCaseFile } from './caseFiles'
 import { placeText } from './electrodes'
 import { fileName } from './files'
 import type { Plane } from './planes'
@@ -55,8 +56,17 @@ export interface NewCaseParams {
   ros: string | null
 }
 
+export interface Exported {
+  /** The day, as YYYY-MM-DD. */
+  on: string
+  /** The file of the head's surface, for a case without a brain. */
+  head: string | null
+}
+
 export interface State {
   case: Case | null
+  /** Set only in the page of an exported case, where there is no engine. */
+  exported: Exported | null
   view: View
   /** Of the slice beside an electrode seen along its path. */
   slicePlane: Plane
@@ -92,6 +102,8 @@ export interface State {
   jobs: Job[]
   error: ShownError | null
   sheet: Sheet | null
+  /** The file the case was last exported to. */
+  savedTo: string | null
   creating: boolean
   createError: EngineError | null
 }
@@ -122,6 +134,7 @@ const FRESH_VIEW = {
   alignScan: null,
   unsentMove: null,
   showMarks: true,
+  savedTo: null,
 } satisfies Partial<State>
 
 /** Kept from case to case until the app is closed. */
@@ -134,6 +147,7 @@ const VIEW_SETTINGS = {
 
 let state: State = {
   case: null,
+  exported: null,
   ...FRESH_VIEW,
   ...VIEW_SETTINGS,
   jobs: [],
@@ -213,6 +227,20 @@ export async function pickAndOpenCase(): Promise<void> {
 export async function closeCase(): Promise<void> {
   await sendMove()
   if (await ask('case.close')) setState({ case: null, error: null })
+}
+
+/** Asks where, and writes the case there as a page to look at in a browser. */
+export async function exportViewer(): Promise<void> {
+  if (!state.case) return
+  const path = await window.seeg.pickSavePath(`${state.case.name}.html`)
+  if (path) await exportTo(path)
+}
+
+async function exportTo(path: string): Promise<void> {
+  retries.set('export', () => void exportTo(path))
+  setState({ savedTo: null })
+  await sendMove()
+  await ask<JobStarted>('case.export', { path })
 }
 
 // Scans
@@ -635,6 +663,7 @@ export function shiftNumbers(delta: 1 | -1): Promise<void> {
 
 /** The file of the head's surface, or null when the engine could not make it. */
 export async function makeHeadSurface(): Promise<string | null> {
+  if (state.exported) return state.exported.head
   const surface = await ask<HeadSurface>('head.surface')
   return surface?.head ?? null
 }
@@ -652,10 +681,7 @@ export async function loadBlock(
 ): Promise<BlockData | null> {
   const block = await ask<Block>('electrode.block', { id })
   if (!block || !isWanted()) return null
-  const read = async (file: string) => {
-    const response = await fetch(`case://case/${file}`)
-    return new Int16Array(await response.arrayBuffer())
-  }
+  const read = async (file: string) => new Int16Array(await readCaseFile(file))
   try {
     const { wide } = block
     const ct = await read(block.ct)
@@ -757,6 +783,9 @@ function takeResult(name: string, result: unknown): void {
     case 'add_scan':
       if (!state.case) return
       setState({ case: { ...state.case, scans: [...state.case.scans, result as Scan] } })
+      break
+    case 'export':
+      setState({ savedTo: (result as { path: string }).path })
       break
     case 'regions':
     case 'import_regions':

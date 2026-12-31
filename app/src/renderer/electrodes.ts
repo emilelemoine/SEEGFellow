@@ -1,9 +1,15 @@
 /** Electrodes in words and colours. */
 
-import type { Case, Contact, Electrode, Flag } from '../shared/protocol'
+import type { Case, Contact, Electrode, Flag, Side } from '../shared/protocol'
 import type { Labels } from './store'
 
 const PALETTE_SIZE = 12
+
+/** In the order of the list. */
+export const SIDES: { side: Side; title: string }[] = [
+  { side: 'left', title: 'Left' },
+  { side: 'right', title: 'Right' },
+]
 
 /** Follows the id, so an electrode keeps its colour when others are deleted. */
 export function electrodeColor(electrode: Electrode): string {

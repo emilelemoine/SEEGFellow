@@ -18,6 +18,7 @@ import { findPatientFiles } from './patientFiles'
 import { RecentCases } from './recent'
 
 const ENGINE_PROGRAM = process.platform === 'win32' ? 'seegfellow-engine.exe' : 'seegfellow-engine'
+const VIEWER_PAGE = 'index.html'
 const BYTES_PER_GB = 1024 ** 3
 const WINDOW = { width: 1400, height: 900, minWidth: 1100, minHeight: 700 }
 
@@ -48,12 +49,15 @@ function startEngine(): EngineClient {
   if (app.isPackaged) {
     const folder = join(process.resourcesPath, 'engine')
     const models = join(process.resourcesPath, 'models')
-    return new EngineClient(join(folder, ENGINE_PROGRAM), ['--models', models], folder)
+    const viewer = join(process.resourcesPath, 'viewer', VIEWER_PAGE)
+    const args = ['--models', models, '--viewer', viewer]
+    return new EngineClient(join(folder, ENGINE_PROGRAM), args, folder)
   }
   const repo = resolve(app.getAppPath(), '..')
   const uv = ['uv', 'run', '--frozen', 'python', '-m', 'seegfellow']
+  const viewer = join(app.getAppPath(), 'out', 'viewer', VIEWER_PAGE)
   const custom = process.env.SEEGFELLOW_ENGINE_CMD?.split(' ')
-  const [program, ...args] = custom ?? [...uv, '--models', join(repo, 'models')]
+  const [program, ...args] = custom ?? [...uv, '--models', join(repo, 'models'), '--viewer', viewer]
   return new EngineClient(program, args, repo)
 }
 
@@ -87,6 +91,12 @@ function setMenu(): void {
 async function pick(options: OpenDialogOptions): Promise<string | null> {
   const { filePaths } = await dialog.showOpenDialog(options)
   return filePaths[0] ?? null
+}
+
+async function pickSavePath(name: string): Promise<string | null> {
+  const filters = [{ name: 'Web page', extensions: ['html'] }]
+  const { filePath } = await dialog.showSaveDialog({ defaultPath: name, filters })
+  return filePath || null
 }
 
 function systemInfo(): SystemInfo {
@@ -146,6 +156,7 @@ app.whenReady().then(() => {
   ipcMain.handle('pick-plan', () =>
     pick({ properties: ['openFile'], filters: [{ name: 'ROSA robot plan', extensions: ['ros'] }] }),
   )
+  ipcMain.handle('pick-save-path', (_, name: string) => pickSavePath(name))
   ipcMain.handle('find-patient-files', (_, folder: string) => findPatientFiles(folder))
   ipcMain.handle('recent-cases', () => recent.list())
   ipcMain.handle('system-info', systemInfo)

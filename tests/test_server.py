@@ -4,6 +4,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
+from seegfellow.export import DATA_MARK
 from seegfellow.jobs import SPAWN, JobRunner
 from seegfellow.path import Path3D
 from seegfellow.phantom import HEAD_ELECTRODES, head_to_t1, make_phantom_case
@@ -230,6 +232,30 @@ def test_a_plan_that_does_not_fit_changes_nothing(case_folder, server, wire):
 
     assert "does not fit" in reply["error"]["message"]
     assert (case_folder / "case.json").read_bytes() == before
+
+
+def test_an_export_leaves_out_the_ct_the_plan_and_the_folder(case_folder, tmp_path, wire):
+    viewer, out = tmp_path / "viewer.html", tmp_path / "out.html"
+    viewer.write_text(DATA_MARK)
+    server = Server(None, wire, viewer)
+    call(server, "case.open", folder=str(case_folder))
+    call(server, "plan.import", path=str(case_folder.with_name("demo.ros")))
+    request = {"id": 1, "method": "case.export", "params": {"path": str(out)}}
+
+    assert "Align the T1" in server.handle(request)["error"]["message"]
+    to_ct = head_to_t1().tolist()
+    call(server, "scan.set_matrix", scan_id="t1", to_ct=to_ct)
+    events_until(wire, call(server, "case.export", path=str(out))["job"], "done")
+    call(server, "case.close")  # waits for the job to be gone
+    server.jobs.shutdown()
+
+    page = out.read_text()
+    case = json.loads(re.findall(r"<script[^>]*>(.*?)</script>", page)[0])
+    assert [(scan["id"], scan["to_ct"]) for scan in case["scans"]] == [("t1", to_ct)]
+    assert re.findall(r'data-file="([^"]*)"', page) == ["scans/t1.nii.gz", "derived/head.gii"]
+    assert case.keys() == {"name", "exported", "scans", "surfaces", "head", "electrodes"}
+    assert str(tmp_path) not in page
+    assert not list(tmp_path.glob(".*"))
 
 
 def test_cancelled_job_leaves_the_case_unchanged(case_folder, server, wire):

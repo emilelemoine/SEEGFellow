@@ -206,6 +206,14 @@ export interface PatientFiles {
   ros: string | null
 }
 
+/** What the page of an exported case holds. */
+export interface ExportedCase extends Pick<Case, 'name' | 'scans' | 'electrodes' | 'surfaces'> {
+  /** The day, as YYYY-MM-DD. */
+  exported: string
+  /** The head's surface, for a case without a brain. */
+  head: string | null
+}
+
 /** What the preload script puts on `window.seeg`. */
 export interface SeegApi {
   request<T>(method: string, params?: unknown): Promise<T>
@@ -213,6 +221,8 @@ export interface SeegApi {
   pickFile(): Promise<string | null>
   pickFolder(): Promise<string | null>
   pickPlan(): Promise<string | null>
+  /** Where to save an HTML file; `name` is the one offered. */
+  pickSavePath(name: string): Promise<string | null>
   /** Rejects when the folder cannot be read. */
   findPatientFiles(folder: string): Promise<PatientFiles>
   recentCases(): Promise<string[]>

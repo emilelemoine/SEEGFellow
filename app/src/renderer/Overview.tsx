@@ -99,7 +99,8 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
   const hint = lacksOnlyAlignment
     ? 'Brain surface appears when the T1 is aligned.'
     : 'Brain surface appears when brain regions are ready.'
-  const text = note || (isWhole && !brain ? hint : '')
+  const canGetBrain = useStore((s) => s.exported === null)
+  const text = note || (isWhole && !brain && canGetBrain ? hint : '')
   return (
     <div className={isVisible ? 'overview' : 'overview off'} style={rect}>
       <canvas

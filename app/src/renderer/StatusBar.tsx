@@ -1,3 +1,4 @@
+import { fileName } from './files'
 import { cancelJob, placeAtCrosshair, useStore } from './store'
 
 export function StatusBar() {
@@ -5,12 +6,14 @@ export function StatusBar() {
     <footer className="status-bar">
       <Position />
       <AddHint />
+      <Saved />
       <JobStatus />
     </footer>
   )
 }
 
-function Position() {
+/** Where the crosshair is. */
+export function Position() {
   const crosshair = useStore((s) => s.crosshair)
   const place = useStore(placeAtCrosshair)
   if (!crosshair) return null
@@ -34,6 +37,12 @@ function AddHint() {
       {hasTarget ? 'Click where the electrode enters the skull' : 'Click the deepest contact'}
     </span>
   )
+}
+
+function Saved() {
+  const path = useStore((s) => s.savedTo)
+  if (!path) return null
+  return <span title={path}>Saved {fileName(path)}</span>
 }
 
 function JobStatus() {

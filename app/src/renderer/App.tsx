@@ -3,6 +3,7 @@ import { ElectrodeDetail } from './ElectrodeDetail'
 import { ElectrodeList } from './ElectrodeList'
 import { ErrorBar } from './ErrorBar'
 import { KeyHelp } from './KeyHelp'
+import { KEYS, MOUSE } from './keys'
 import { NewCase } from './NewCase'
 import { StatusBar } from './StatusBar'
 import { useStore } from './store'
@@ -31,7 +32,7 @@ export function App() {
       </main>
       <StatusBar />
       {sheet === 'new-case' && <NewCase />}
-      {sheet === 'keys' && <KeyHelp />}
+      {sheet === 'keys' && <KeyHelp rows={[...KEYS, ...MOUSE]} />}
       {sheet === 'diagnostics' && <Diagnostics />}
     </div>
   )

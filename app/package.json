@@ -7,14 +7,15 @@
   "main": "./out/main/index.js",
   "scripts": {
     "postinstall": "install-electron",
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "viewer": "vite build --config vite.viewer.config.ts",
+    "dev": "npm run viewer && electron-vite dev",
+    "build": "npm run viewer && electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests",
-    "e2e": "electron-vite build && playwright test",
+    "e2e": "npm run build && playwright test",
     "models": "node -e \"fs.mkdirSync('../models', { recursive: true })\"",
     "engine": "uv run --directory .. --frozen pyinstaller packaging/engine.spec --noconfirm",
-    "dist": "npm run models && npm run engine && electron-vite build && electron-builder --publish never"
+    "dist": "npm run models && npm run engine && npm run build && electron-builder --publish never"
   },
   "dependencies": {
     "@niivue/niivue": "0.69.0",

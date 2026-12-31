@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
@@ -37,6 +38,7 @@ from seegfellow.edits import (
     slide,
     with_count_flag,
 )
+from seegfellow.export import write_viewer
 from seegfellow.jobs import JobError, JobRunner
 from seegfellow.model import SIDES, Electrode, PlacementParams, Side
 from seegfellow.order import head_middle, put, with_electrode
@@ -69,6 +71,8 @@ NO_MODELS = "Brain region models are not installed in this copy of the app."
 PLAN_MISFIT = (
     "This plan does not fit the electrodes in the CT. Check that it is the plan of this patient."
 )
+NO_VIEWER = "The viewer is not in this copy of the app."
+EXPORT_UNALIGNED = "Align the T1 to the CT first. Its contacts would be in the wrong place."
 NO_BRAIN = "No brain was found in the T1. Check that the right scan was chosen as the T1."
 BLOCK_MARGIN_MM = 10.0  # shown before the start of the path and past its end
 BLOCK_FRAME_MM = 1.0
@@ -122,8 +126,9 @@ class _OpenCase:
 class Server:
     """Answers requests about the one open case."""
 
-    def __init__(self, models_dir: Path | None, out: TextIO):
+    def __init__(self, models_dir: Path | None, out: TextIO, viewer: Path | None = None):
         self._synthseg_dir = (models_dir or Path()) / SYNTHSEG_FOLDER
+        self._viewer = viewer  # the page that an exported case is put in
         self._out = out
         self._out_lock = threading.Lock()
         self._lock = threading.RLock()  # held while the case is read or changed
@@ -135,6 +140,7 @@ class Server:
             "case.create": self._case_create,
             "case.open": self._case_open,
             "case.close": self._case_close,
+            "case.export": self._case_export,
             "job.cancel": self._job_cancel,
             "scan.add": self._scan_add,
             "scan.align": self._scan_align,
@@ -269,6 +275,49 @@ class Server:
         self.jobs.cancel_all()
         self._open_case = None
         return {}
+
+    def _case_export(self, path: str) -> dict:
+        """Queue writing the case, without its CT, as a page to look at in a browser."""
+        store = self._case().store
+        viewer = self._viewer
+        if viewer is None or not viewer.exists():
+            raise JobError("no_viewer", NO_VIEWER)
+        if store.scan("t1").alignment == "identity":
+            raise JobError("bad_request", EXPORT_UNALIGNED)
+        out = Path(path)
+        partial = out.with_name(f".{uuid.uuid4().hex}.html")
+
+        def prepare() -> tuple:
+            data = store.data
+            head = None if data.surfaces else self._head_surface()["head"]
+            scans = [asdict(scan) for scan in data.scans if scan.kind != "ct"]
+            case = {
+                "name": data.name,
+                "exported": date.today().isoformat(),
+                "scans": scans,
+                "surfaces": data.surfaces,
+                "head": head,
+                **self._electrodes_json(),
+            }
+            surfaces = [head] if head else list((data.surfaces or {}).values())
+            files = [*(scan["file"] for scan in scans), *surfaces]
+            return viewer, partial, store.folder, case, files
+
+        def on_done(_: dict) -> dict:
+            try:
+                partial.replace(out)
+            except OSError as error:
+                raise _export_error(error) from error
+            return {"path": str(out)}
+
+        job = self._submit_for_case(
+            "export",
+            export_viewer,
+            prepare,
+            on_done,
+            cleanup=lambda: partial.unlink(missing_ok=True),
+        )
+        return {"job": job}
 
     def _job_cancel(self, job: str) -> dict:
         self.jobs.cancel(job)  # a job that has just ended is no error
@@ -791,6 +840,26 @@ def import_case(
     return {}
 
 
+def export_viewer(
+    template: Path,
+    out: Path,
+    folder: Path,
+    case: dict,
+    files: list[str],
+    progress: Callable[[float, str], None],
+) -> dict:
+    """Job: write a case as a page to look at in a browser."""
+    try:
+        write_viewer(template, out, folder, case, files, progress)
+    except OSError as error:
+        raise _export_error(error) from error
+    return {}
+
+
+def _export_error(error: OSError) -> JobError:
+    return JobError("not_written", f"The viewer could not be written: {error.strerror or error}.")
+
+
 def add_scan(source: Path, dest: Path, t1: Path, progress: Callable[[float, str], None]) -> dict:
     """Job: copy one more scan and align it to the T1."""
     progress(0.0, "Importing the scan")
@@ -865,6 +934,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     out = claim_protocol_stream()
     parser = argparse.ArgumentParser(prog="seegfellow-engine", description=__doc__)
     parser.add_argument("--models", type=Path, help="folder that holds the SynthSeg models")
+    parser.add_argument("--viewer", type=Path, help="page that an exported case is put in")
     args = parser.parse_args(argv)
-    Server(args.models, out).serve(claim_request_stream())
+    Server(args.models, out, args.viewer).serve(claim_request_stream())
     return 0

@@ -1,5 +1,6 @@
 import { version } from '../../package.json'
 import type { Diagnosis, EngineError, Ping } from '../shared/protocol'
+import { webglRenderer } from './webgl'
 
 export interface Finding {
   label: string
@@ -16,12 +17,13 @@ export function asText(findings: Finding[]): string {
 /** What this computer gives the app. Like the engine's, it names no patient and no file. */
 export async function appFindings(): Promise<Finding[]> {
   const { os, totalMemoryGb, cpus } = await window.seeg.systemInfo()
+  const renderer = webglRenderer()
   return [
     { label: 'App version', value: version },
     { label: 'System', value: os },
     { label: 'Memory', value: `${totalMemoryGb} GB` },
     { label: 'Processors', value: String(cpus) },
-    { label: 'WebGL2', value: webgl2() },
+    { label: 'WebGL2', value: renderer ? `available, ${renderer}` : 'missing' },
   ]
 }
 
@@ -39,13 +41,4 @@ export async function engineFindings(): Promise<Finding[]> {
   } catch (error) {
     return [{ label: 'Engine', value: (error as EngineError).message }]
   }
-}
-
-function webgl2(): string {
-  const gl = document.createElement('canvas').getContext('webgl2')
-  if (!gl) return 'missing'
-  const names = gl.getExtension('WEBGL_debug_renderer_info')
-  const renderer = gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER) as string
-  gl.getExtension('WEBGL_lose_context')?.loseContext()
-  return `available, ${renderer}`
 }

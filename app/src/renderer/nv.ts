@@ -3,6 +3,8 @@
 import { DRAG_MODE, NVImage, NVMesh, Niivue, SLICE_TYPE } from '@niivue/niivue'
 import type { Matrix, Point, Scan, Surfaces } from '../shared/protocol'
 import { contains, type Rect } from './alongLayout'
+import { readCaseFile } from './caseFiles'
+import { fileName } from './files'
 import { AXES, type Plane } from './planes'
 import { type Tile, wholeTile } from './tiles'
 import { cross, distance, dot, multiply, subtract, transform } from './vector'
@@ -153,9 +155,9 @@ export class HeadScene {
     if (this.brain.length > 0) this.nv.drawScene()
   }
 
-  private load(file: string, color: number[], opacity: number): Promise<NVMesh> {
-    const url = `case://case/${file}`
-    return NVMesh.loadFromUrl({ url, gl: this.nv.gl, rgba255: color, opacity })
+  private async load(file: string, color: number[], opacity: number): Promise<NVMesh> {
+    const buffer = await readCaseFile(file)
+    return NVMesh.loadFromUrl({ ...named(file), buffer, gl: this.nv.gl, rgba255: color, opacity })
   }
 
   /** NiiVue measures a mesh only when it is made, so one that moves is made again. */
@@ -200,6 +202,11 @@ export class HeadScene {
       y: ((1 - y) / 2) * canvas!.clientHeight,
     }
   }
+}
+
+/** NiiVue tells the format by the name, and wants a URL even for what is already read. */
+function named(file: string): { url: string; name: string } {
+  return { url: file, name: fileName(file) }
 }
 
 function waitingEvents(): Promise<void> {
@@ -372,8 +379,10 @@ export class SliceScene {
   private image(scan: Scan): Promise<NVImage> {
     const known = this.images.get(scan.file)
     if (known) return known
-    const url = `case://case/${scan.file}`
-    const image = NVImage.loadFromUrl({ url, ...(scan.kind === 'ct' ? CT_WINDOW_HU : {}) })
+    const window = scan.kind === 'ct' ? CT_WINDOW_HU : {}
+    const image = readCaseFile(scan.file).then((buffer) =>
+      NVImage.loadFromUrl({ ...named(scan.file), buffer, ...window }),
+    )
     this.images.set(scan.file, image)
     return image
   }

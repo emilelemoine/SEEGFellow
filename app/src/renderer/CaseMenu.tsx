@@ -1,9 +1,10 @@
-import { closeCase, pickAndOpenCase, setState, useStore } from './store'
+import { closeCase, exportViewer, pickAndOpenCase, setState, useStore } from './store'
 
 const MENU_ID = 'case-menu'
 const ITEMS = [
   { label: 'New case', run: () => setState({ sheet: 'new-case' }) },
   { label: 'Open case', run: () => void pickAndOpenCase() },
+  { label: 'Export viewer...', run: () => void exportViewer() },
   { label: 'Close case', run: () => void closeCase() },
 ]
 

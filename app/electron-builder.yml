@@ -12,6 +12,8 @@ extraResources:
     to: engine
   - from: ../models
     to: models
+  - from: out/viewer
+    to: viewer
 win:
   target:
     - target: zip

@@ -32,7 +32,7 @@ import {
   undoOrRedo,
 } from './store'
 
-interface Key {
+export interface Key {
   show: string
   does: string
   /** Works with no case open. */
@@ -45,9 +45,9 @@ interface Key {
 
 const hasCommand = (event: KeyboardEvent) => event.ctrlKey || event.metaKey
 
-const isPlain = (event: KeyboardEvent) => !hasCommand(event) && !event.altKey
+export const isPlain = (event: KeyboardEvent) => !hasCommand(event) && !event.altKey
 
-const letter =
+export const letter =
   (name: string, withShift = false) =>
   (event: KeyboardEvent) =>
     isPlain(event) && event.shiftKey === withShift && event.key.toLowerCase() === name
@@ -56,7 +56,7 @@ const letter =
 const anyLetter = (name: string) => (event: KeyboardEvent) =>
   isPlain(event) && event.key.toLowerCase() === name
 
-const symbol =
+export const symbol =
   (...names: string[]) =>
   (event: KeyboardEvent) =>
     isPlain(event) && names.includes(event.key)
@@ -67,9 +67,9 @@ const command =
     hasCommand(event) && event.shiftKey === withShift && event.key.toLowerCase() === name
 
 /** `code`, because Shift changes the `key` of a digit. */
-const digit = (event: KeyboardEvent) => /^Digit([1-9])$/.exec(event.code)?.[1]
+export const digit = (event: KeyboardEvent) => /^Digit([1-9])$/.exec(event.code)?.[1]
 
-const OVERLAY_STEP = 0.1
+export const OVERLAY_STEP = 0.1
 const SHIFT_MM = { normal: 1, fine: 0.1 }
 const TURN_DEG = { normal: 0.5, fine: 0.1 }
 
@@ -97,7 +97,7 @@ function isEnterToRename(event: KeyboardEvent): boolean {
   return isPlain(event) && event.key === 'Enter' && !isOtherButton
 }
 
-function pickScan(event: KeyboardEvent): void {
+export function pickScan(event: KeyboardEvent): void {
   const scan = getState().case?.scans[Number(digit(event)) - 1]
   if (!scan) return
   if (event.shiftKey) toggleOverlay(scan.id)
@@ -378,9 +378,13 @@ function isClosingMenu(event: KeyboardEvent): boolean {
 }
 
 export function handleKey(event: KeyboardEvent): void {
+  runKey(KEYS, event)
+}
+
+export function runKey(keys: Key[], event: KeyboardEvent): void {
   if (isTyping(event) || isClosingMenu(event)) return
   const { case: opened, sheet, mode } = getState()
-  const matching = KEYS.filter((key) => key.match(event) && (!key.only || key.only === mode))
+  const matching = keys.filter((key) => key.match(event) && (!key.only || key.only === mode))
   const key = matching.find((candidate) => candidate.only) ?? matching[0]
   if (!key) return
   if (!key.always && (!opened || sheet)) return

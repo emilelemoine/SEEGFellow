@@ -21,6 +21,8 @@ post-implant CT.
   Until you do, it shows the brain region found by SynthSeg in the app, or read from a NIfTI
   file with FreeSurfer's label numbers.
 - A case is a folder. Every change is saved at once. Nothing leaves the computer.
+- A finished case can be exported as one HTML file that opens in a browser, to look at and not
+  to change.
 
 It is a research tool, not a medical device. Check every electrode before you rely on it.
 
@@ -115,6 +117,19 @@ the list on the clipboard; it names no patient and no file. If it says that the 
 open Command Prompt in the extracted folder and run `resources\engine\seegfellow-engine.exe` to
 see why. An engine that works prints nothing and waits; close the window.
 
+## Share a finished case
+
+Click the name of the case and choose "Export viewer...". This writes one HTML file. Whoever can
+open the file can see the case: put it on a shared drive and double-click it on any computer with
+Edge or Chrome. It needs no installation and no network.
+
+The page shows the T1 and the added scans in three planes, the electrodes in 3D, and where each
+contact is. It does not hold the CT, the robot plan or the path of the case folder. It does hold
+the name of the case, the names of the scans, and the head in the scans, and it has no password.
+Later changes to the case are not in it: export again over the same file.
+
+The T1 must be aligned first. A scan whose alignment was not accepted says so on the page.
+
 ## Improve the contact finder
 
 The corrections you make in review are saved in each case. After a change to the engine,
@@ -144,7 +159,7 @@ They use synthetic scans only.
 | Folder | Holds |
 |---|---|
 | `src/seegfellow/` | the engine, in Python: all computing |
-| `app/` | the window, in Electron and React |
+| `app/` | the window, in Electron and React, and the page of an exported case (`src/viewer/`) |
 | `scripts/` | command-line tools |
 | `packaging/` | how the engine is packed |
 

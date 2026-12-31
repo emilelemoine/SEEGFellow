@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "e2e", "electron.vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "tests", "e2e", "electron.vite.config.ts", "vite.viewer.config.ts", "playwright.config.ts"]
 }

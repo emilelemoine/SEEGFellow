@@ -1,0 +1,57 @@
+/* On top of the app's own styles.css. */
+
+.page-note,
+noscript {
+  display: block;
+  margin-top: 40vh;
+  text-align: center;
+}
+
+.viewer-name {
+  max-width: 216px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: inherit;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-day,
+.unchecked {
+  align-self: center;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.overlay-choice {
+  height: 24px;
+  max-width: 140px;
+  margin-left: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.mouse-hint {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contacts .contact-place {
+  max-width: 0; /* so that a long name is cut and does not widen the table */
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Nothing follows the settings in this menu. */
+.view-settings {
+  margin: 0;
+  border: 0;
+}

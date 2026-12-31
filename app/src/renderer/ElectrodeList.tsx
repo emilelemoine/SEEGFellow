@@ -10,8 +10,9 @@ import {
   useState,
 } from 'react'
 import type { Electrode, Side } from '../shared/protocol'
-import { electrodeColor, flagText, missingFromCt, placeAmongOthers } from './electrodes'
+import { electrodeColor, flagText, missingFromCt, placeAmongOthers, SIDES } from './electrodes'
 import { ElectrodeMeasurement } from './ElectrodeMeasurement'
+import { EyeButton } from './EyeButton'
 import { showContextMenu } from './Menu'
 import {
   moveElectrode,
@@ -19,15 +20,10 @@ import {
   selectElectrode,
   setState,
   startAdding,
-  toggleHidden,
   updateElectrode,
   useStore,
 } from './store'
 
-const SIDES: { side: Side; title: string }[] = [
-  { side: 'left', title: 'Left' },
-  { side: 'right', title: 'Right' },
-]
 const SELECTED_ANCHOR = '--selected-electrode'
 
 /** Where a dragged electrode would go: in front of row `at` of a side, or after its last. */
@@ -149,7 +145,6 @@ interface RowProps {
 function Row({ electrode, isDragged, onDragStart, ...handlers }: RowProps) {
   const { id, name, planned_name: plannedName, contacts, flags, reviewed } = electrode
   const isSelected = useStore((s) => s.electrodeId === id)
-  const isHidden = useStore((s) => s.hidden.has(id))
   const isRenaming = useStore((s) => s.renaming === id)
   const row = useRef<HTMLLIElement>(null)
   useEffect(() => {
@@ -206,21 +201,7 @@ function Row({ electrode, isDragged, onDragStart, ...handlers }: RowProps) {
       >
         ✓
       </button>
-      <button
-        className={isHidden ? 'eye off' : 'eye'}
-        aria-label={isHidden ? 'Show' : 'Hide'}
-        aria-pressed={!isHidden}
-        title={isHidden ? 'Show in the views' : 'Hide in the views'}
-        onClick={(event) => {
-          event.stopPropagation()
-          toggleHidden(id)
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path d="M1 8q7-9 14 0q-7 9-14 0z" />
-          <circle cx="8" cy="8" r="2" />
-        </svg>
-      </button>
+      <EyeButton electrodeId={id} />
     </li>
   )
 }

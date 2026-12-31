@@ -66,6 +66,17 @@ models the app still works, and you can import a segmentation made elsewhere, fo
 
 ## Build the Mac app
 
+To get the latest version on a Mac that has this repository, quit the app and run:
+
+```bash
+scripts/update_mac.sh
+```
+
+It pulls `main`, builds the app, puts it in Applications in place of the one there, and opens
+it. The first screen and Diagnostics show the day and the commit of the build.
+
+To build a zip for another Mac:
+
 ```bash
 cd app
 npm run dist

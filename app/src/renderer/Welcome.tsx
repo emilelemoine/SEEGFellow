@@ -38,6 +38,7 @@ export function Welcome() {
       >
         Diagnostics
       </button>
+      <p className="welcome-build quiet">Build {__BUILD__}</p>
     </div>
   )
 }

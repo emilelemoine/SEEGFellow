@@ -15,7 +15,9 @@
     "e2e": "npm run build && playwright test",
     "models": "node -e \"fs.mkdirSync('../models', { recursive: true })\"",
     "engine": "uv run --directory .. --frozen pyinstaller packaging/engine.spec --noconfirm",
-    "dist": "npm run models && npm run engine && npm run build && electron-builder --publish never"
+    "parts": "npm run models && npm run engine && npm run build",
+    "app": "npm run parts && electron-builder --dir",
+    "dist": "npm run parts && electron-builder --publish never"
   },
   "dependencies": {
     "@niivue/niivue": "0.69.0",

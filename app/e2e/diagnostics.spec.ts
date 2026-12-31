@@ -13,6 +13,7 @@ test('Diagnostics, from the gear, copies what it found without naming the case',
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
 
   const text = await page.evaluate(() => document.body.dataset.copied)
+  expect(text).toMatch(/^Build: \d{4}-\d\d-\d\d · [0-9a-f]{7,}/m)
   expect(text).toMatch(/^WebGL2: available, ./m)
   expect(text).toMatch(/^Engine version: \d/m)
   expect(text).toMatch(/^onnxruntime: \d/m)

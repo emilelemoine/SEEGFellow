@@ -262,6 +262,10 @@ button:disabled {
   margin-top: 36px;
 }
 
+.welcome-build {
+  margin-top: 8px;
+}
+
 .welcome-diagnostics:hover,
 .welcome li button:hover {
   color: var(--selection);

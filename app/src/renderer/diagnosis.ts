@@ -20,6 +20,7 @@ export async function appFindings(): Promise<Finding[]> {
   const renderer = webglRenderer()
   return [
     { label: 'App version', value: version },
+    { label: 'Build', value: __BUILD__ },
     { label: 'System', value: os },
     { label: 'Memory', value: `${totalMemoryGb} GB` },
     { label: 'Processors', value: String(cpus) },

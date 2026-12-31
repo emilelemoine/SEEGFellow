@@ -18,6 +18,7 @@ export const IS_HIDDEN = !process.env.CI && !process.env.SEEGFELLOW_SHOW
 /** Room for the first start of the packed app, which is slow on GitHub's Windows computers. */
 const PREPARING_TIMEOUT_MS = 120_000
 const FINDING_TIMEOUT_MS = 60_000
+const LOADING_TIMEOUT_MS = 40_000
 
 interface Fixtures {
   /** Whether the test gets a case just made, whose electrodes the app has still to find. */
@@ -60,6 +61,12 @@ async function openCase(app: ElectronApplication): Promise<Page> {
   return page
 }
 
+/** A prepared case lists its electrodes before the slice takes clicks. */
+async function scanIsDrawn(page: Page): Promise<void> {
+  await expect(page.locator('.slice-view')).toBeVisible({ timeout: LOADING_TIMEOUT_MS })
+  await expect(page.getByText(/^Loading .+\.\.\.$/)).toHaveCount(0, { timeout: LOADING_TIMEOUT_MS })
+}
+
 export const test = base.extend<Fixtures, WorkerFixtures>({
   isFresh: [false, { option: true }],
   prepared: [
@@ -89,7 +96,9 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     await use(app)
     await app.close()
   },
-  page: async ({ app }, use) => {
-    await use(await openCase(app))
+  page: async ({ app, isFresh }, use) => {
+    const page = await openCase(app)
+    if (!isFresh) await scanIsDrawn(page)
+    await use(page)
   },
 })

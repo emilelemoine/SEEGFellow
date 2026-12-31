@@ -163,6 +163,9 @@ Click the name of the case and choose "Export viewer...". This writes one HTML f
 open the file can see the case: put it on a shared drive and double-click it on any computer with
 Edge or Chrome. It needs no installation and no network.
 
+[`docs/demo.html`](docs/demo.html) is such a page, of a synthetic head and no patient. Download it
+and open it in a browser; GitHub shows only its source.
+
 The page shows the T1 and the added scans in three planes, the electrodes in 3D, and where each
 contact is. It does not hold the CT, the robot plan or the path of the case folder. It does hold
 the name of the case, the names of the scans, and the head in the scans, and it has no password.

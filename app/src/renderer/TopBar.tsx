@@ -6,6 +6,7 @@ import { OverlayControl } from './OverlayControl'
 import { RegionsMenu } from './RegionsMenu'
 import { ScanChip } from './ScanChip'
 import {
+  fitHead,
   showView,
   showWholeHead,
   toggleAligningT1,
@@ -64,6 +65,9 @@ export function TopBar() {
           onClick={() => showView('along')}
         >
           E
+        </button>
+        <button className="toggle" title="Bring the head back to the middle" onClick={fitHead}>
+          H
         </button>
       </div>
       <div className="top-group top-right">

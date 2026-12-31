@@ -74,6 +74,11 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
     if (centre) scene?.centreOn(centre)
   }, [scene, centre])
 
+  const fits = useStore((s) => s.fits)
+  useEffect(() => {
+    if (fits > 0) scene?.fit()
+  }, [scene, fits])
+
   // The scene redraws the marks when it moves; this does it when the marks change.
   const changes = [
     useStore((s) => s.case?.electrodes),

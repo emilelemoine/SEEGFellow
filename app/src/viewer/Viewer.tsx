@@ -4,12 +4,12 @@ import { KeyHelp } from '../renderer/KeyHelp'
 import { Menu } from '../renderer/Menu'
 import { OverlayOpacity } from '../renderer/OverlayControl'
 import { Position } from '../renderer/StatusBar'
-import { setState, showScan, showView, useStore, type View } from '../renderer/store'
+import { fitHead, setState, showScan, showView, useStore, type View } from '../renderer/store'
 import { Views } from '../renderer/Views'
 import { ViewSettings } from '../renderer/ViewSettings'
 import { ContactTable } from './ContactTable'
 import { ElectrodeTable } from './ElectrodeTable'
-import { KEYS, MOUSE } from './keys'
+import { HELP } from './keys'
 
 const VIEWS: { view: View; text: string }[] = [
   { view: 'four', text: 'All' },
@@ -39,7 +39,7 @@ export function Viewer() {
           Wheel: slices · Ctrl+wheel: zoom · Shift+drag: move · Right-drag: contrast
         </span>
       </footer>
-      {isHelpShown && <KeyHelp rows={[...KEYS, ...MOUSE]} />}
+      {isHelpShown && <KeyHelp sections={HELP} />}
     </div>
   )
 }
@@ -63,6 +63,9 @@ function TopBar() {
             {item.text}
           </button>
         ))}
+        <button className="toggle" title="Bring the head back to the middle (H)" onClick={fitHead}>
+          Recentre
+        </button>
       </div>
       <div className="top-group top-right">
         <span className="export-day quiet" title="Later changes to the case are not in this file">

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Electrode } from '../shared/protocol'
 import { electrodeColor, SIDES } from '../renderer/electrodes'
+import { SideHeading } from '../renderer/SideHeading'
 import { EyeButton } from '../renderer/EyeButton'
 import { selectElectrode, useStore } from '../renderer/store'
 
@@ -10,7 +11,7 @@ export function ElectrodeTable() {
     <div className="electrode-list">
       {SIDES.map(({ side, title }) => (
         <section key={side} aria-label={title}>
-          <h2>{title}</h2>
+          <SideHeading side={side} title={title} />
           <ul>
             {electrodes
               .filter((electrode) => electrode.side === side)
@@ -40,7 +41,7 @@ function Row({ electrode }: { electrode: Electrode }) {
       <span className="dot" style={{ background: `var(${electrodeColor(electrode)})` }} />
       <button className={name ? 'row-name' : 'row-name quiet'}>{name || 'unnamed'}</button>
       <span className="row-count">{contacts.length}</span>
-      <EyeButton electrodeId={id} />
+      <EyeButton electrodeIds={[id]} />
     </li>
   )
 }

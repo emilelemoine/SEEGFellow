@@ -14,6 +14,7 @@ import { electrodeColor, flagText, missingFromCt, placeAmongOthers, planIsMisfit
 import { ElectrodeMeasurement } from './ElectrodeMeasurement'
 import { EyeButton } from './EyeButton'
 import { showContextMenu } from './Menu'
+import { SideHeading } from './SideHeading'
 import {
   moveElectrode,
   pickAndImportPlan,
@@ -83,7 +84,11 @@ export function ElectrodeList() {
                 aria-label={title}
                 onDragOver={(event) => dragOver(event, side, peers.length)}
               >
-                <h2 onDragOver={(event) => dragOver(event, side, 0)}>{title}</h2>
+                <SideHeading
+                  side={side}
+                  title={title}
+                  onDragOver={(event) => dragOver(event, side, 0)}
+                />
                 <ul>
                   {peers.map((electrode, row) => (
                     <Fragment key={electrode.id}>
@@ -217,7 +222,7 @@ function Row({ electrode, isDragged, onDragStart, ...handlers }: RowProps) {
       >
         ✓
       </button>
-      <EyeButton electrodeId={id} />
+      <EyeButton electrodeIds={[id]} />
     </li>
   )
 }

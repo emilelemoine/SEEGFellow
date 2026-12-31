@@ -349,6 +349,12 @@ button:disabled {
   padding-top: 16px;
 }
 
+.key-help h3 {
+  margin-top: 20px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .key-help dl,
 .diagnostics dl {
   display: grid;
@@ -529,8 +535,14 @@ button:disabled {
   overflow-y: auto;
 }
 
+.side-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 2px 12px;
+}
+
 .electrode-list h2 {
-  padding: 8px 12px 2px;
   font-size: 11px;
   font-weight: 500;
   color: var(--quiet);
@@ -620,9 +632,14 @@ button:disabled {
   color: var(--reviewed);
 }
 
-.eye,
+.eye:not(.off),
 .row.selected .eye:not(.off) {
   color: var(--text);
+}
+
+.side-heading .eye.off,
+.row .eye.off {
+  color: var(--quiet);
 }
 
 .eye svg {

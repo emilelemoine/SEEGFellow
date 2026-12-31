@@ -150,6 +150,12 @@ export class HeadScene {
     this.replaceMeshes(this.brain)
   }
 
+  /** Turned and sized as at the start. */
+  fit(): void {
+    this.nv.setScale(1)
+    this.nv.setRenderAzimuthElevation(FIRST_AZIMUTH, FIRST_ELEVATION)
+  }
+
   setBrainOpacity(opacity: number): void {
     for (const mesh of this.brain) mesh.opacity = opacity
     if (this.brain.length > 0) this.nv.drawScene()
@@ -339,6 +345,11 @@ export class SliceScene {
     }
     this.nv.drawScene()
     this.nv.createOnLocationChange()
+  }
+
+  /** The whole scan in the middle of each slice. */
+  fit(): void {
+    this.nv.setPan2Dxyzmm([0, 0, 0, MIN_ZOOM])
   }
 
   /** Where the slice of a plane comes nearest to a point, from the top left corner. */

@@ -91,6 +91,8 @@ export interface State {
   crosshair: Point | null
   /** What the view was last asked to centre on; a new array each time. */
   centre: Point | null
+  /** How often the views were asked to show the whole head again. */
+  fits: number
   electrodeId: string | null
   contactNumber: number | null
   /** The electrode whose name is being typed. */
@@ -138,6 +140,7 @@ const FRESH_VIEW = {
   overlayOpacity: 0.5,
   crosshair: null,
   centre: null,
+  fits: 0,
   electrodeId: null,
   contactNumber: null,
   renaming: null,
@@ -475,6 +478,11 @@ export function showView(view: View): void {
   setState({ view, mode: 'browse', placing: null })
 }
 
+/** Undoes zooming, moving and turning. The crosshair stays where it is. */
+export function fitHead(): void {
+  setState({ fits: state.fits + 1 })
+}
+
 /** In review, the whole head takes the place of the strips, or gives it back. */
 export function showWholeHead(): void {
   if (state.mode === 'review') setState({ view: state.view === '3d' ? 'along' : '3d' })
@@ -644,9 +652,15 @@ export function toggleMarks(): void {
   setState({ showMarks: !state.showMarks })
 }
 
-export function toggleHidden(id: string): void {
+export function areHidden({ hidden }: State, ids: string[]): boolean {
+  return ids.every((id) => hidden.has(id))
+}
+
+/** Hides all of them, or shows all of them once none is left to hide. */
+export function toggleHidden(ids: string[]): void {
   const hidden = new Set(state.hidden)
-  if (!hidden.delete(id)) hidden.add(id)
+  const change = areHidden(state, ids) ? 'delete' : 'add'
+  for (const id of ids) hidden[change](id)
   setState({ hidden })
 }
 

@@ -73,6 +73,11 @@ export function Overview({ rect, isVisible }: { rect: Rect; isVisible: boolean }
   const brainOpacity = useStore((s) => s.brainOpacity)
   useEffect(() => scene?.setBrainOpacity(brainOpacity), [scene, brainOpacity])
 
+  const fits = useStore((s) => s.fits)
+  useEffect(() => {
+    if (fits > 0) scene?.fit()
+  }, [scene, fits])
+
   const changes = [
     useStore((s) => s.case?.electrodes),
     useStore((s) => s.hidden),

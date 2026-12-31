@@ -69,6 +69,12 @@ It takes a few minutes and downloads TensorFlow into an environment of its own. 
 models the app still works, and you can import a segmentation made elsewhere, for example with
 `mri_synthseg --parc --robust`.
 
+The app looks for them in its own `models/` folder. They can also be kept in one folder outside
+the app, for example on a shared drive, so that a new version of the app needs no new copy. That
+folder holds `synthseg/`, copied whole. On each computer, choose it once: Diagnostics, "Choose
+models folder...". The app remembers it, also after an update, and looks there first. FreeSurfer's
+licence applies to the files: check it before you share them.
+
 ## Build the Mac app
 
 To get the latest version on a Mac that has this repository, quit the app and run:
@@ -108,8 +114,9 @@ uv sync --frozen
 npm --prefix app ci
 ```
 
-Copy the folder `models/synthseg/` from the computer where you converted the models to
-`models\synthseg\` in the repository. It is not in Git. Then run the tests and build:
+To pack the models in the app, copy the folder `models/synthseg/` from the computer where you
+converted them to `models\synthseg\` in the repository. It is not in Git. Without it, choose a
+models folder in the app. Then run the tests and build:
 
 ```bat
 uv run --frozen pytest -q

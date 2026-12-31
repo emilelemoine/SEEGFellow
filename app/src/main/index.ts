@@ -12,9 +12,10 @@ import { existsSync } from 'node:fs'
 import { cpus, release, totalmem, type } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Case, EngineError, EngineEvent, SystemInfo } from '../shared/protocol'
+import type { Case, EngineError, EngineEvent, Reply, SystemInfo } from '../shared/protocol'
 import { EngineClient } from './engine'
 import { findPatientFiles } from './patientFiles'
+import { ModelsFolder } from './modelsFolder'
 import { RecentCases } from './recent'
 
 const ENGINE_PROGRAM = process.platform === 'win32' ? 'seegfellow-engine.exe' : 'seegfellow-engine'
@@ -45,19 +46,22 @@ async function serveCaseFile(request: Request): Promise<Response> {
   return new Response(body, { status, headers: { 'Access-Control-Allow-Origin': '*' } })
 }
 
-function startEngine(): EngineClient {
+/** `chosenModels` is looked in before the app's own models. */
+function startEngine(chosenModels: string | null): EngineClient {
+  const chosen = chosenModels ? ['--models', chosenModels] : []
   if (app.isPackaged) {
     const folder = join(process.resourcesPath, 'engine')
     const models = join(process.resourcesPath, 'models')
     const viewer = join(process.resourcesPath, 'viewer', VIEWER_PAGE)
-    const args = ['--models', models, '--viewer', viewer]
+    const args = [...chosen, '--models', models, '--viewer', viewer]
     return new EngineClient(join(folder, ENGINE_PROGRAM), args, folder)
   }
   const repo = resolve(app.getAppPath(), '..')
   const uv = ['uv', 'run', '--frozen', 'python', '-m', 'seegfellow']
   const viewer = join(app.getAppPath(), 'out', 'viewer', VIEWER_PAGE)
   const custom = process.env.SEEGFELLOW_ENGINE_CMD?.split(' ')
-  const [program, ...args] = custom ?? [...uv, '--models', join(repo, 'models'), '--viewer', viewer]
+  const own = custom ? [] : ['--models', join(repo, 'models'), '--viewer', viewer]
+  const [program, ...args] = [...(custom ?? uv), ...chosen, ...own]
   return new EngineClient(program, args, repo)
 }
 
@@ -127,10 +131,28 @@ async function request(method: string, params: unknown, recent: RecentCases): Pr
   }
 }
 
+/** Asks for the folder and keeps it for the next starts. False when none was picked. */
+async function chooseModels(kept: ModelsFolder): Promise<boolean> {
+  const folder = await pick({ properties: ['openDirectory'] })
+  if (!folder) return false
+  await engine.request('models.use', { folder })
+  kept.set(folder)
+  return true
+}
+
+/** An error thrown through ipcMain loses its fields, so replies carry it as a value. */
+function asReply(answer: Promise<unknown>): Promise<Reply> {
+  return answer.then(
+    (result) => ({ result }),
+    (error: EngineError) => ({ error }),
+  )
+}
+
 app.whenReady().then(() => {
   const recent = new RecentCases(join(app.getPath('userData'), 'recent-cases.json'))
+  const modelsFolder = new ModelsFolder(join(app.getPath('userData'), 'models-folder.json'))
   protocol.handle('case', serveCaseFile)
-  engine = startEngine()
+  engine = startEngine(modelsFolder.get())
   engine.onEvent((event: EngineEvent) => {
     if (event.event === 'job' && event.name === 'create' && event.state === 'done') {
       opens(event.result as Case, recent)
@@ -139,13 +161,10 @@ app.whenReady().then(() => {
       window.webContents.send('engine-event', event)
     }
   })
-  // An error thrown through ipcMain loses its fields, so replies carry it as a value.
   ipcMain.handle('request', (_, method: string, params: unknown) =>
-    request(method, params, recent).then(
-      (result) => ({ result }),
-      (error: EngineError) => ({ error }),
-    ),
+    asReply(request(method, params, recent)),
   )
+  ipcMain.handle('choose-models', () => asReply(chooseModels(modelsFolder)))
   ipcMain.handle('pick-file', () =>
     pick({ properties: ['openFile'], filters: [{ name: 'NIfTI', extensions: ['nii', 'gz'] }] }),
   )

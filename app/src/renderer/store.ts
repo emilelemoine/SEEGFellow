@@ -48,6 +48,7 @@ export interface ShownError {
   message: string
   retry: (() => void) | null
   offersImport?: boolean
+  offersModels?: boolean
 }
 
 export interface NewCaseParams {
@@ -196,13 +197,19 @@ export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(subscribe, () => select(state))
 }
 
+function showError({ code, message }: EngineError): void {
+  const lacksModels = code === NO_MODELS
+  setState({
+    error: { message, retry: null, offersImport: lacksModels, offersModels: lacksModels },
+  })
+}
+
 /** Sends a request; an error goes to the error bar and gives null. */
 async function ask<T>(method: string, params?: unknown): Promise<T | null> {
   try {
     return await window.seeg.request<T>(method, params)
   } catch (error) {
-    const { code, message } = error as EngineError
-    setState({ error: { message, retry: null, offersImport: code === NO_MODELS } })
+    showError(error as EngineError)
     return null
   }
 }
@@ -672,6 +679,15 @@ export async function findElectrodes(): Promise<void> {
 export async function findRegions(): Promise<void> {
   retries.set('regions', () => void findRegions())
   await ask<JobStarted>('segmentation.run')
+}
+
+/** For a case that waits for its regions. */
+export async function chooseModelsAndFindRegions(): Promise<void> {
+  try {
+    if (await window.seeg.chooseModels()) await findRegions()
+  } catch (error) {
+    showError(error as EngineError)
+  }
 }
 
 export async function pickAndImportRegions(): Promise<void> {

@@ -216,6 +216,9 @@ export interface ExportedCase extends Pick<Case, 'name' | 'scans' | 'electrodes'
 }
 
 /** What the preload script puts on `window.seeg`. */
+/** What the main process answers to the window. */
+export type Reply = { result: unknown } | { error: EngineError }
+
 export interface SeegApi {
   request<T>(method: string, params?: unknown): Promise<T>
   onEvent(listener: (event: EngineEvent) => void): () => void
@@ -227,5 +230,8 @@ export interface SeegApi {
   /** Rejects when the folder cannot be read. */
   findPatientFiles(folder: string): Promise<PatientFiles>
   recentCases(): Promise<string[]>
+  /** Asks for the folder with the brain region models and keeps it. False when none was picked;
+   * rejects with an `EngineError` when the models are not in it. */
+  chooseModels(): Promise<boolean>
   systemInfo(): Promise<SystemInfo>
 }

@@ -1,10 +1,10 @@
-import { pickAndImportRegions, setState, useStore } from './store'
+import { chooseModelsAndFindRegions, pickAndImportRegions, setState, useStore } from './store'
 
 export function ErrorBar() {
   const error = useStore((s) => s.error)
   if (!error) return null
   const close = () => setState({ error: null })
-  const { retry, offersImport } = error
+  const { retry, offersImport, offersModels } = error
   return (
     <div className="error-bar" role="alert">
       <span className="error-message">{error.message}</span>
@@ -16,6 +16,16 @@ export function ErrorBar() {
           }}
         >
           Retry
+        </button>
+      )}
+      {offersModels && (
+        <button
+          onClick={() => {
+            close()
+            void chooseModelsAndFindRegions()
+          }}
+        >
+          Choose models folder...
         </button>
       )}
       {offersImport && (

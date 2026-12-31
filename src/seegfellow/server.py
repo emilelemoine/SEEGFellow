@@ -51,7 +51,7 @@ from seegfellow.shafts import Seed
 from seegfellow.spots import Spot, find_spots, head_mask
 from seegfellow.straighten import StraightBlock, straighten
 from seegfellow.surface import NoSurface, save_surface, surface_of
-from seegfellow.synthseg import require_models, segment, usable_threads
+from seegfellow.synthseg import find_models, segment, usable_threads
 from seegfellow.volume import Volume, load_volume, save_volume
 
 PROTOCOL_VERSION = 1
@@ -66,9 +66,12 @@ HEAD_FILE = "derived/head.gii"
 SEGMENTATION_FILE = "anatomy/segmentation.nii.gz"
 SURFACE_FILES = {"lh": "derived/lh.gii", "rh": "derived/rh.gii"}
 HEAD_BLUR_VOXELS = 1.0
-SYNTHSEG_FOLDER = "synthseg"  # in the models folder
 PACKAGES = ("numpy", "scipy", "nibabel", "SimpleITK", "onnxruntime", "skimage")
-NO_MODELS = "Brain region models are not installed in this copy of the app."
+NO_MODELS = "The brain region models were not found. Choose the folder that holds them."
+NOT_MODELS = (
+    "This folder does not hold the brain region models. "
+    "Choose the one with the folder synthseg and its .onnx files."
+)
 PLAN_MISFIT = (
     "This plan does not fit the electrodes in the CT. Check that it is the plan of this patient."
 )
@@ -127,8 +130,8 @@ class _OpenCase:
 class Server:
     """Answers requests about the one open case."""
 
-    def __init__(self, models_dir: Path | None, out: TextIO, viewer: Path | None = None):
-        self._synthseg_dir = (models_dir or Path()) / SYNTHSEG_FOLDER
+    def __init__(self, models: Sequence[Path], out: TextIO, viewer: Path | None = None):
+        self._models = list(models)  # folders to look in, the first one first
         self._viewer = viewer  # the page that an exported case is put in
         self._out = out
         self._out_lock = threading.Lock()
@@ -138,6 +141,7 @@ class Server:
         self._methods: dict[str, Callable[..., Any]] = {
             "ping": self._ping,
             "diagnose": self._diagnose,
+            "models.use": self._models_use,
             "case.create": self._case_create,
             "case.open": self._case_open,
             "case.close": self._case_close,
@@ -236,9 +240,21 @@ class Server:
             "python": platform.python_version(),
             "platform": platform.platform(),
             "packages": {name: _package_version(name) for name in PACKAGES},
-            "models_found": self._has_models(),
+            "models_found": self._synthseg_dir() is not None,
             "temp_writable": _is_temp_writable(),
         }
+
+    def _models_use(self, folder: str) -> dict:
+        """Look for the models in this folder first, from now on."""
+        chosen = Path(folder)
+        if find_models(chosen) is None:
+            raise JobError("no_models", NOT_MODELS)
+        self._models.insert(0, chosen)
+        return {}
+
+    def _synthseg_dir(self) -> Path | None:
+        """Looked up at each use: a network drive may come and go."""
+        return next(filter(None, map(find_models, self._models)), None)
 
     def _case_create(
         self, folder: str, name: str, t1: str, ct: str, ros: str | None = None
@@ -656,18 +672,12 @@ class Server:
 
     def _segmentation_run(self) -> dict:
         store = self._case().store
-        if not self._has_models():
+        models = self._synthseg_dir()
+        if models is None:
             raise JobError("no_models", NO_MODELS)
         t1 = store.folder / store.scan("t1").file
-        job = self._submit_segmentation("regions", run_synthseg, t1, self._synthseg_dir)
+        job = self._submit_segmentation("regions", run_synthseg, t1, models)
         return {"job": job}
-
-    def _has_models(self) -> bool:
-        try:
-            require_models(self._synthseg_dir)
-        except FileNotFoundError:
-            return False
-        return True
 
     def _submit_segmentation(
         self, name: str, target: Callable[..., dict], source: Path, *args: Any
@@ -973,7 +983,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Serve requests from stdin until it closes."""
     out = claim_protocol_stream()
     parser = argparse.ArgumentParser(prog="seegfellow-engine", description=__doc__)
-    parser.add_argument("--models", type=Path, help="folder that holds the SynthSeg models")
+    parser.add_argument(
+        "--models",
+        type=Path,
+        action="append",
+        default=[],
+        help="folder that holds the brain region models; when given again, a second place to look",
+    )
     parser.add_argument("--viewer", type=Path, help="page that an exported case is put in")
     args = parser.parse_args(argv)
     Server(args.models, out, args.viewer).serve(claim_request_stream())

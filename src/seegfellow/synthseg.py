@@ -27,6 +27,7 @@ NETWORK_FILES = (
     "unet_parc_head.onnx",
 )
 TABLES_FILE = "labels.json"
+MODELS_FOLDER = "synthseg"  # in the folder that holds all models
 
 VOXEL_RANGE_MM = (0.95, 1.05)  # a scan outside it is resampled to 1 mm
 RESAMPLING_BLUR = 0.25
@@ -107,10 +108,14 @@ def usable_threads() -> int:
     return max(1, min(MAX_THREADS, (os.cpu_count() or 1) - 1))
 
 
-def require_models(models_dir: Path) -> None:
-    """Raise `FileNotFoundError` unless every file that `segment` reads is there."""
-    if not all((models_dir / name).is_file() for name in (*NETWORK_FILES, TABLES_FILE)):
-        raise FileNotFoundError(f"The SynthSeg models are not in {models_dir}.")
+def find_models(folder: Path) -> Path | None:
+    """Where in `folder` the files that `segment` reads are: in `synthseg/`, or right there."""
+    return next((place for place in (folder / MODELS_FOLDER, folder) if _has_models(place)), None)
+
+
+def _has_models(folder: Path) -> bool:
+    # Unlike Path.is_file, isfile raises nothing when a network drive is away.
+    return all(os.path.isfile(folder / name) for name in (*NETWORK_FILES, TABLES_FILE))
 
 
 def segment(
@@ -120,7 +125,8 @@ def segment(
     progress: Callable[[float, str], None] | None = None,
 ) -> Volume:
     """The brain regions of a T1, on its own grid or on a 1 mm one."""
-    require_models(models_dir)
+    if not _has_models(models_dir):
+        raise FileNotFoundError(f"The SynthSeg models are not in {models_dir}.")
     report = progress or (lambda fraction, message: None)
     message = "Finding brain regions"
     tables = json.loads((models_dir / TABLES_FILE).read_text(encoding="utf-8"))

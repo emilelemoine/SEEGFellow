@@ -22,6 +22,7 @@ from seegfellow.jobs import SPAWN, JobRunner
 from seegfellow.path import Path3D
 from seegfellow.phantom import HEAD_ELECTRODES, head_to_t1, make_phantom_case
 from seegfellow.server import Server, claim_protocol_stream, claim_request_stream
+from seegfellow.synthseg import NETWORK_FILES, TABLES_FILE
 
 JOB_SECONDS = 0.2
 LONG_JOB_SECONDS = 60.0
@@ -45,7 +46,7 @@ def wire() -> Wire:
 
 @pytest.fixture
 def server(wire):
-    server = Server(None, wire)
+    server = Server([], wire)
     yield server
     server.jobs.shutdown()
 
@@ -102,7 +103,7 @@ def positions(electrode: dict) -> np.ndarray:
 def test_reply_carries_the_request_id_and_errors_do_not_stop_the_loop():
     out = io.StringIO()
 
-    Server(None, out).serve(
+    Server([], out).serve(
         [
             "not json\n",
             '{"id": 1, "method": "no.such"}\n',
@@ -237,7 +238,7 @@ def test_a_plan_that_does_not_fit_changes_nothing(case_folder, server, wire):
 def test_an_export_leaves_out_the_ct_the_plan_and_the_folder(case_folder, tmp_path, wire):
     viewer, out = tmp_path / "viewer.html", tmp_path / "out.html"
     viewer.write_text(DATA_MARK)
-    server = Server(None, wire, viewer)
+    server = Server([], wire, viewer)
     call(server, "case.open", folder=str(case_folder))
     call(server, "plan.import", path=str(case_folder.with_name("demo.ros")))
     request = {"id": 1, "method": "case.export", "params": {"path": str(out)}}
@@ -769,6 +770,33 @@ def test_regions_without_models_are_refused_and_no_job_is_queued(case_folder, se
 
     assert reply["error"]["code"] == "no_models"
     assert wire.empty()
+
+
+@pytest.mark.parametrize("place", [".", "synthseg"])
+def test_models_are_found_in_the_chosen_folder_or_its_synthseg_folder(tmp_path, server, place):
+    folder = tmp_path / place
+    folder.mkdir(exist_ok=True)
+    for name in (*NETWORK_FILES, TABLES_FILE):
+        (folder / name).touch()
+    assert not call(server, "diagnose")["models_found"]
+
+    call(server, "models.use", folder=str(tmp_path))
+
+    assert call(server, "diagnose")["models_found"]
+
+
+def test_a_folder_without_models_is_refused_and_the_one_before_stays(tmp_path, wire):
+    models, other = tmp_path / "models", tmp_path / "other"
+    for folder in (models, other):
+        folder.mkdir()
+    for name in (*NETWORK_FILES, TABLES_FILE):
+        (models / name).touch()
+    server = Server([tmp_path / "drive that is away", models], wire)
+
+    reply = server.handle({"id": 1, "method": "models.use", "params": {"folder": str(other)}})
+
+    assert reply["error"]["code"] == "no_models"
+    assert call(server, "diagnose")["models_found"]
 
 
 def test_head_surface_surrounds_every_contact(case_folder, server, wire):

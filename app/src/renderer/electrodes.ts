@@ -81,10 +81,15 @@ export function placeAmongOthers(peers: Electrode[], id: string, at: number): nu
   return peers.slice(0, at).filter((electrode) => electrode.id !== id).length
 }
 
-/** What is written beside a contact in the slices and in 3D. */
-export function labelText(electrode: Electrode, contact: Contact, labels: Labels): string {
+/** What is written beside a contact; an electrode's name only at the outermost one in view. */
+export function labelText(
+  electrode: Electrode,
+  contact: Contact,
+  inView: Contact[],
+  labels: Labels,
+): string {
   if (labels === 'contacts') return `${electrode.name}${contact.number}`
-  const isOutermost = contact === electrode.contacts.at(-1)
+  const isOutermost = contact === inView.at(-1)
   return labels === 'electrodes' && isOutermost ? electrode.name : ''
 }
 

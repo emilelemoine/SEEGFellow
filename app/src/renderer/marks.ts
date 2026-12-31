@@ -1,7 +1,7 @@
 /** What is drawn over each slice: the crosshair, the contacts near the slice and their labels. */
 
 import type { Electrode } from '../shared/protocol'
-import type { Rect } from './alongLayout'
+import { contains, type Rect } from './alongLayout'
 import { electrodeColor, labelText } from './electrodes'
 import type { CanvasPosition, SliceScene } from './nv'
 import type { Plane } from './planes'
@@ -65,7 +65,7 @@ function drawSliceMarks(
   if (state.placing) drawPlacing(context, scene, plane, state.placing)
   if (!state.showMarks) return
   for (const electrode of state.case?.electrodes ?? []) {
-    if (!state.hidden.has(electrode.id)) drawElectrode(context, scene, plane, electrode, state)
+    if (!state.hidden.has(electrode.id)) drawElectrode(context, scene, plane, rect, electrode, state)
   }
 }
 
@@ -73,15 +73,19 @@ function drawElectrode(
   context: CanvasRenderingContext2D,
   scene: SliceScene,
   plane: Plane,
+  rect: Rect,
   electrode: Electrode,
   { electrodeId, contactNumber, labels }: State,
 ): void {
   const color = cssColor(electrodeColor(electrode))
   context.strokeStyle = color
   context.fillStyle = color
-  for (const contact of electrode.contacts) {
+  const rings = electrode.contacts.flatMap((contact) => {
     const at = scene.toCanvas(contact.position, plane)
-    if (!at || at.distanceMm > SLICE_REACH_MM) continue
+    return at && at.distanceMm <= SLICE_REACH_MM ? [{ contact, at }] : []
+  })
+  const inView = rings.filter(({ at }) => contains(rect, at.x, at.y)).map(({ contact }) => contact)
+  for (const { contact, at } of rings) {
     const isSelected = electrode.id === electrodeId && contact.number === contactNumber
     const radius = Math.max(MIN_RING_RADIUS_PX, RING_RADIUS_MM * at.pxPerMm)
     context.lineWidth = isSelected ? 3 : 1.5
@@ -90,7 +94,7 @@ function drawElectrode(
     context.arc(at.x, at.y, radius, 0, 2 * Math.PI)
     context.stroke()
     context.font = LABEL_FONT
-    const text = labelText(electrode, contact, labels)
+    const text = labelText(electrode, contact, inView, labels)
     context.fillText(text, at.x + radius + LABEL_GAP_PX, at.y - radius)
   }
 }

@@ -85,7 +85,7 @@ function drawElectrode(
   context.font = fontOf(textSize)
   for (const { contact, at } of places) {
     drawDot(context, at, radius)
-    const text = labelText(electrode, contact, labels)
+    const text = labelText(electrode, contact, electrode.contacts, labels)
     context.fillText(text, at.x + LABEL_GAP_PX, at.y - LABEL_GAP_PX)
   }
 

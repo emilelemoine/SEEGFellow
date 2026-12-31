@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
-import { lacksContacts, missingFromCt, planIsMisfit } from '../src/renderer/electrodes'
-import type { Case, Electrode } from '../src/shared/protocol'
+import { labelText, lacksContacts, missingFromCt, planIsMisfit } from '../src/renderer/electrodes'
+import type { Labels } from '../src/renderer/store'
+import type { Case, Contact, Electrode } from '../src/shared/protocol'
 
 const named = (name: string, planned_name: string) => ({ name, planned_name }) as Electrode
 const withPlan = (electrodes: Electrode[], ...names: string[]) =>
@@ -23,4 +24,16 @@ test('contacts can be spaced evenly while there are few, and only once', () => {
   expect(lacksContacts(electrode(0, 'few_contacts'))).toBe(true)
   expect(lacksContacts(electrode(4))).toBe(false)
   expect(lacksContacts(electrode(2, 'evenly_spaced'))).toBe(false)
+})
+
+test('the name is written once, at the outermost contact in view', () => {
+  const contacts = [1, 2, 3, 4].map((number) => ({ number }) as Contact)
+  const electrode = { name: 'A', contacts } as Electrode
+  const written = (inView: Contact[], labels: Labels) =>
+    inView.map((contact) => labelText(electrode, contact, inView, labels))
+  expect(written(contacts, 'electrodes')).toEqual(['', '', '', 'A'])
+  expect(written(contacts.slice(0, 2), 'electrodes')).toEqual(['', 'A'])
+  expect(written(contacts.slice(1, 2), 'electrodes')).toEqual(['A'])
+  expect(written(contacts.slice(0, 2), 'contacts')).toEqual(['A1', 'A2'])
+  expect(written(contacts.slice(0, 2), 'none')).toEqual(['', ''])
 })

@@ -26,14 +26,16 @@ export function NewCase() {
 
   const { t1, ct, ros } = files
   const caseName = name.trim()
+  const caseFolder = parent && caseName ? `${parent}/${caseName}` : null
   const close = () => setState({ sheet: null, createError: null })
   const setFile = (field: Source, path: string | null) => {
     if (path) setFiles((current) => ({ ...current, [field]: path }))
   }
-  /** Replaces every file, so none of another patient is left. */
+  /** Replaces every file and the place to save in, so nothing of another patient is left. */
   const fillFrom = async (folder: string | null) => {
     if (!folder) return
     setPatientFolder(folder)
+    setParent(folder)
     try {
       const found = await window.seeg.findPatientFiles(folder)
       setFiles(found)
@@ -44,8 +46,8 @@ export function NewCase() {
     }
   }
   const create = () => {
-    if (!t1 || !ct || !parent) return
-    void createCase({ folder: `${parent}/${caseName}`, name: caseName, t1, ct, ros })
+    if (!t1 || !ct || !caseFolder) return
+    void createCase({ folder: caseFolder, name: caseName, t1, ct, ros })
   }
   const errorOf = (field: Source) => (error?.field === field ? error : null)
   const isRowError = SOURCES.some((field) => errorOf(field))
@@ -118,7 +120,7 @@ export function NewCase() {
             >
               Folder...
             </button>
-            <ChosenPath path={parent} />
+            <ChosenPath path={caseFolder ?? parent} />
           </div>
           <input
             className="text-field"
@@ -135,7 +137,7 @@ export function NewCase() {
           </button>
           <button
             className="button primary"
-            disabled={!t1 || !ct || !parent || !caseName || creating}
+            disabled={!t1 || !ct || !caseFolder || creating}
             onClick={create}
           >
             {creating ? 'Creating...' : 'Create'}

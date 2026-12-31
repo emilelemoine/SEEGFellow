@@ -12,7 +12,8 @@ post-implant CT.
   which planned electrodes were not found, and when the plan does not fit at all.
 - A new case can be filled in from a patient's folder. The app looks in it for a folder or
   NIfTI file called `T1` or `rT1`, one called `CT` or `rCT`, and a `.ros` file. It takes the
-  one without the `r` if both are there, and no `.ros` file if there are several.
+  one without the `r` if both are there, and no `.ros` file if there are several. The case is
+  saved in that folder, in a subfolder with the name of the case, unless you choose another.
 - The list has the left electrodes, then the right ones, each from front to back. Drag one to
   change its place.
 - Review mode shows the CT straightened along one electrode at a time, to check and correct

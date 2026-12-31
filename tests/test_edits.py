@@ -9,6 +9,7 @@ from seegfellow.case import CaseStore
 from seegfellow.compare import compare_case
 from seegfellow.contacts import place_electrodes, propose_electrodes
 from seegfellow.edits import (
+    EditError,
     add_contact,
     delete_contact,
     merge_refit,
@@ -16,6 +17,7 @@ from seegfellow.edits import (
     set_location,
     shift_numbers,
     slide,
+    space_evenly,
 )
 from seegfellow.model import Contact, Electrode, PlacementParams
 from seegfellow.order import side_of
@@ -66,6 +68,22 @@ def test_move_changes_one_contact_only():
     assert after.contacts[1] == Contact(2, (8.5, 1.0, 0.0), "manual")
     assert replace(after, contacts=[]) == replace(before, contacts=[])
     assert [after.contacts[0], after.contacts[2]] == [before.contacts[0], before.contacts[2]]
+
+
+@pytest.mark.parametrize("found", [[], [1, 2]])
+def test_even_contacts_run_from_end_to_end_and_carry_a_warning(found):
+    spaced = space_evenly(electrode(found), 11)
+
+    assert numbers_by_x(spaced) == {4.0 * n: n + 1 for n in range(11)}
+    assert {contact.source for contact in spaced.contacts} == {"estimated"}
+    assert spaced.spacing_mm == 4.0
+    assert spaced.flags == ["evenly_spaced"]
+
+
+@pytest.mark.parametrize(("numbers", "count"), [([1, 2, 3, 4], 8), ([], 1)])
+def test_even_contacts_replace_no_measured_electrode_and_are_two_or_more(numbers, count):
+    with pytest.raises(EditError):
+        space_evenly(electrode(numbers), count)
 
 
 def test_slide_keeps_distances_between_contacts(measure):

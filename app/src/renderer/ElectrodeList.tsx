@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react'
 import type { Electrode, Side } from '../shared/protocol'
-import { electrodeColor, flagText, missingFromCt, placeAmongOthers, SIDES } from './electrodes'
+import { electrodeColor, flagText, missingFromCt, placeAmongOthers, planIsMisfit, SIDES } from './electrodes'
 import { ElectrodeMeasurement } from './ElectrodeMeasurement'
 import { EyeButton } from './EyeButton'
 import { showContextMenu } from './Menu'
@@ -37,7 +37,8 @@ export function ElectrodeList() {
   const electrodes = opened?.electrodes ?? []
   const isFinding = useStore((s) => s.jobs.some((job) => job.name === 'propose'))
   const isEmpty = electrodes.length === 0
-  const missing = opened && !isEmpty ? missingFromCt(opened) : []
+  const isMisfit = opened !== null && planIsMisfit(opened)
+  const missing = opened && !isEmpty && !isMisfit ? missingFromCt(opened) : []
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<Drop | null>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -115,13 +116,28 @@ export function ElectrodeList() {
       {isFinding && <p className="list-note quiet">Finding electrodes...</p>}
       {isEmpty && !isFinding && (
         <p className="list-note quiet">
-          No electrodes found. Press N and click the deepest contact, then the entry point.
+          No electrodes found. Press N and click the deepest contact, then the outermost.
+        </p>
+      )}
+      {isMisfit && (
+        <p className="list-note warning">
+          The robot plan does not fit these electrodes, so it named none of them. Check that it is
+          the plan of this patient.
         </p>
       )}
       {missing.length > 0 && (
-        <p className="list-note quiet">Planned, not found in the CT: {missing.join(', ')}</p>
+        <div className="list-note quiet">
+          <p>Planned, not found in the CT. Click one to add it:</p>
+          <div className="missing">
+            {missing.map((name) => (
+              <button key={name} className="button" onClick={() => startAdding(name)}>
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
-      <button className="add-electrode" title="N" onClick={startAdding}>
+      <button className="add-electrode" title="N" onClick={() => startAdding()}>
         + Add electrode
       </button>
       {!isEmpty && (

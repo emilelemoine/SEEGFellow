@@ -31,7 +31,9 @@ import { distance } from './vector'
 
 export type Sheet = 'new-case' | 'keys' | 'diagnostics'
 export type View = Plane | 'four' | 'along' | '3d'
-export type Mode = 'browse' | 'add-electrode' | 'align' | 'review'
+export type Mode = 'browse' | 'place' | 'align' | 'review'
+/** Of an electrode, by the engine's names: its deepest contact and its outermost. */
+export type End = 'target' | 'entry'
 export type Labels = 'none' | 'electrodes' | 'contacts'
 
 export interface Job {
@@ -54,6 +56,19 @@ export interface NewCaseParams {
   t1: string
   ct: string
   ros: string | null
+}
+
+/** The ends of an electrode that are being clicked. */
+export interface Placing {
+  /** The electrode that is realigned, or null for a new one. */
+  id: string | null
+  /** For the new one; empty to name it by the plan, or not at all. */
+  name: string
+  ends: Record<End, Point | null>
+  /** The end that the next click puts down. */
+  active: End
+  /** Where it goes back to. */
+  before: { mode: Mode; view: View }
 }
 
 export interface Exported {
@@ -86,8 +101,8 @@ export interface State {
   mode: Mode
   /** Where leaving review mode goes back to. */
   viewBeforeReview: View
-  /** The first of the two clicks that add an electrode. */
-  newTarget: Point | null
+  /** Set only in place mode. */
+  placing: Placing | null
   /** The scan that align mode moves. */
   alignScan: string | null
   /** A move on the screen that the engine has not been told of yet. */
@@ -130,7 +145,7 @@ const FRESH_VIEW = {
   hidden: new Set<string>(),
   mode: 'browse',
   viewBeforeReview: 'axial',
-  newTarget: null,
+  placing: null,
   alignScan: null,
   unsentMove: null,
   showMarks: true,
@@ -307,7 +322,7 @@ export function startAligning(id: string): void {
     overlayScan: id,
     overlayOpacity: ALIGN_OPACITY,
     view: isPlane(state.view) ? state.view : 'axial',
-    newTarget: null,
+    placing: null,
   })
 }
 
@@ -444,20 +459,20 @@ export function showsSlices(view: View): boolean {
   return isPlane(view) || view === 'four'
 }
 
-/** Looking at another plane does not stop adding or aligning; in review it turns the slice. */
+/** Looking at another plane does not stop placing or aligning; in review it turns the slice. */
 export function showView(view: View): void {
   if (state.mode === 'review' && isPlane(view)) {
     setState({ slicePlane: view })
     return
   }
-  const staysAdding = state.mode === 'add-electrode' && showsSlices(view)
+  const staysPlacing = state.mode === 'place' && showsSlices(view)
   const staysAligning = state.mode === 'align' && isPlane(view)
-  if (staysAdding || staysAligning) {
+  if (staysPlacing || staysAligning) {
     setState({ view })
     return
   }
   leaveAligning()
-  setState({ view, mode: 'browse', newTarget: null })
+  setState({ view, mode: 'browse', placing: null })
 }
 
 /** In review, the whole head takes the place of the strips, or gives it back. */
@@ -471,8 +486,11 @@ export function toggleReview(): void {
     setState({ mode: 'browse', view: state.viewBeforeReview })
     return
   }
+  const isPlacingFromReview = state.placing?.before.mode === 'review'
+  stopPlacing()
+  if (isPlacingFromReview) return
   leaveAligning()
-  setState({ mode: 'review', viewBeforeReview: state.view, view: 'along', newTarget: null })
+  setState({ mode: 'review', viewBeforeReview: state.view, view: 'along' })
   if (state.electrodeId) return
   const electrodes = state.case?.electrodes ?? []
   const first = electrodes.find((electrode) => !electrode.reviewed) ?? electrodes[0]
@@ -503,33 +521,86 @@ function takePlanAndElectrodes({ plan, electrodes }: PlanAndElectrodes): void {
   setElectrodes(electrodes)
 }
 
-export function startAdding(): void {
-  leaveAligning()
-  const view = showsSlices(state.view) ? state.view : 'axial'
-  setState({ mode: 'add-electrode', newTarget: null, view })
+/** Two clicks add an electrode: its deepest contact, then its outermost. */
+export function startAdding(name = ''): void {
+  startPlacing({ id: null, name, ends: { target: null, entry: null } })
 }
 
-export function stopAdding(): void {
-  if (state.mode === 'add-electrode') setState({ mode: 'browse', newTarget: null })
+/** The ends start where they are now. Nothing changes until the electrode is measured again. */
+export function startRealigning(): void {
+  const electrode = selectedElectrode(state)
+  if (!electrode) return
+  const { id, name, contacts } = electrode
+  const target = contacts[0]?.position ?? electrode.target
+  const entry = contacts.length > 1 ? contacts.at(-1)!.position : electrode.entry
+  startPlacing({ id, name, ends: { target, entry } })
+  chooseEnd('target')
+}
+
+function startPlacing(what: Pick<Placing, 'id' | 'name' | 'ends'>): void {
+  leaveAligning()
+  const before = state.placing?.before ?? { mode: state.mode, view: state.view }
+  const view = showsSlices(state.view) ? state.view : 'four'
+  setState({ mode: 'place', view, placing: { ...what, active: 'target', before } })
+}
+
+/** Back to review, or to the slices as they are now. */
+export function stopPlacing(): void {
+  if (!state.placing) return
+  const { mode, view } = state.placing.before
+  const staysInSlices = mode === 'browse' && showsSlices(view)
+  setState({ mode, view: staysInSlices ? state.view : view, placing: null })
+}
+
+export function realignedElectrode({ case: opened, placing }: State): Electrode | undefined {
+  return opened?.electrodes.find((electrode) => electrode.id === placing?.id)
+}
+
+/** The next click puts down this end; the slices go to where it is. */
+export function chooseEnd(active: End): void {
+  if (!state.placing) return
+  const at = state.placing.ends[active]
+  setState({ placing: { ...state.placing, active }, centre: at ? [...at] : state.centre })
+}
+
+export function chooseOtherEnd(): void {
+  chooseEnd(state.placing?.active === 'target' ? 'entry' : 'target')
 }
 
 /** A click in a slice: an end of a new electrode, or the contact nearest to it. */
 export function clickSlice(point: Point): void {
-  if (state.mode === 'add-electrode') void addEnd(point)
+  if (state.placing) putEnd(state.placing, point)
   else selectNearest(point)
 }
 
-async function addEnd(point: Point): Promise<void> {
-  const target = state.newTarget
-  if (!target) {
-    setState({ newTarget: point })
+/** A new electrode is measured at its second end; one that is realigned waits to be told. */
+function putEnd(placing: Placing, point: Point): void {
+  const { id, active } = placing
+  const ends = { ...placing.ends, [active]: point }
+  const isMissing = (end: End) => ends[end] === null
+  const next = (['target', 'entry'] as const).find(isMissing)
+  setState({ placing: { ...placing, ends, active: next ?? active } })
+  if (id === null && !next) void finishPlacing()
+}
+
+/** Measures the electrode between the ends that were clicked. */
+export async function finishPlacing(): Promise<void> {
+  const { placing } = state
+  if (!placing?.ends.target || !placing.ends.entry) return
+  const { id, name, ends } = placing
+  stopPlacing()
+  if (id === null) {
+    const result = await ask<AddedElectrode>('electrode.add', { ...ends, name })
+    if (result) showPlaced(result, result.added)
     return
   }
-  stopAdding()
-  const result = await ask<AddedElectrode>('electrode.add', { target, entry: point })
-  if (!result) return
-  setElectrodes(result.electrodes)
-  selectElectrode(result.added)
+  const result = await ask<ElectrodeList>('electrode.realign', { id, ...ends })
+  if (result) showPlaced(result, id)
+}
+
+function showPlaced({ electrodes }: ElectrodeList, id: string): void {
+  setElectrodes(electrodes)
+  selectElectrode(id)
 }
 
 /** The nearest contact in reach of the point, on an electrode that is not hidden. */
@@ -625,6 +696,12 @@ export function setLocation(id: string, number: number, location: string): Promi
 
 export function refitElectrode(id: string, keepManual: boolean): Promise<void> {
   return editElectrode('electrode.refit', { id, keep_manual: keepManual })
+}
+
+/** Puts contacts from end to end where the CT does not show them. */
+export function spaceEvenly(id: string, count: number): Promise<void> {
+  const first = ({ contacts }: Electrode) => contacts[0].number
+  return afterRenumbering(() => editElectrode('electrode.space_evenly', { id, count }, first))
 }
 
 export function moveContact(id: string, number: number, position: Point): Promise<void> {

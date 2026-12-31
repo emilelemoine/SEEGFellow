@@ -8,7 +8,8 @@ post-implant CT.
   electrode with something odd about it carries a warning.
 - It can name the electrodes by the plan of a ROSA robot, a `.ros` file. The plan only gives
   names: contacts are still found and counted in the CT, and an electrode more than 10 mm from
-  its plan stays unnamed. A name you typed stays, with the planned one beside it.
+  its plan stays unnamed. A name you typed stays, with the planned one beside it. The list says
+  which planned electrodes were not found, and when the plan does not fit at all.
 - A new case can be filled in from a patient's folder. The app looks in it for a folder or
   NIfTI file called `T1` or `rT1`, one called `CT` or `rCT`, and a `.ros` file. It takes the
   one without the `r` if both are there, and no `.ros` file if there are several.
@@ -16,6 +17,9 @@ post-implant CT.
   change its place.
 - Review mode shows the CT straightened along one electrode at a time, to check and correct
   its contacts by hand or by keyboard.
+- An electrode that was missed is added by clicking its deepest contact, then its outermost. One
+  that follows the wrong path is realigned by clicking those two again. Where the CT does not
+  show the contacts, they can be spaced evenly between the two, and are marked as estimated.
 - The T1, and any further scan such as a FLAIR, is aligned to the CT automatically or by hand.
 - You type where each contact is, while you look at the three slices and the 3D view together.
   Until you do, it shows the brain region found by SynthSeg in the app, or read from a NIfTI

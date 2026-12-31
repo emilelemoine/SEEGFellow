@@ -387,6 +387,7 @@ EDITS = [
     ("contact.add", {"position": [0.0, 1.0, 2.0]}),
     ("contact.delete", {"number": 2}),
     ("electrode.refit", {"keep_manual": False}),
+    ("electrode.realign", {"target": [0.0, 0.0, -5.0], "entry": [0.0, 0.0, 15.0]}),
     ("electrode.move", {"side": "right", "index": 0}),
     ("electrode.delete", {}),
 ]
@@ -433,6 +434,51 @@ def test_added_electrode_takes_no_metal_from_an_existing_one(case_folder, server
 
     new = next(e for e in added["electrodes"] if e["id"] == added["added"])
     assert new["contacts"] == []
+
+
+def test_a_realigned_electrode_keeps_what_was_typed_and_takes_its_planned_name(
+    case_folder, server, wire
+):
+    call(server, "case.open", folder=str(case_folder))
+    right = propose(server, wire)
+    call(server, "plan.import", path=str(case_folder.with_name("demo.ros")))
+    first, typed = right[0], right[1]
+    call(server, "electrode.update", id=typed["id"], name="LA", spacing_hint_mm=4.0)
+    ends = {}
+    for electrode in (first, typed):
+        ends[electrode["id"]] = positions(electrode)[[0, -1]].tolist()
+        away = {"target": [0.0, 0.0, -5.0], "entry": [0.0, 0.0, 15.0]}
+        call(server, "electrode.realign", id=electrode["id"], **away)
+        call(server, "electrode.shift_numbers", id=electrode["id"], delta=1)
+
+    for electrode, (target, entry) in ends.items():
+        realigned = call(server, "electrode.realign", id=electrode, target=target, entry=entry)
+
+    after = {e["id"]: e for e in realigned["electrodes"]}
+    names = dict(zip((e["id"] for e in right), planned_names(right), strict=True))
+    assert [e["id"] for e in realigned["electrodes"]] == [e["id"] for e in right]
+    assert (after[first["id"]]["name"], after[typed["id"]]["name"]) == (names[first["id"]], "LA")
+    assert after[typed["id"]]["planned_name"] == names[typed["id"]]
+    assert after[typed["id"]]["spacing_hint_mm"] == 4.0
+    for electrode in (first, typed):
+        contacts = after[electrode["id"]]["contacts"]
+        assert [c["number"] for c in contacts] == [c["number"] for c in electrode["contacts"]]
+        np.testing.assert_allclose(
+            positions(after[electrode["id"]]), positions(electrode), atol=0.2
+        )
+
+
+def test_an_electrode_added_where_no_metal_is_can_be_filled_evenly(case_folder, server, wire):
+    call(server, "case.open", folder=str(case_folder))
+    ends = {"target": [0.0, 0.0, -5.0], "entry": [0.0, 0.0, 15.0]}
+
+    added = call(server, "electrode.add", **ends, name="X")
+    new = next(e for e in added["electrodes"] if e["id"] == added["added"])
+    filled = call(server, "electrode.space_evenly", id=new["id"], count=5)
+
+    assert new["name"] == "X"
+    assert len(new["contacts"]) < 4
+    assert positions(filled)[:, 2].tolist() == [-5.0, 0.0, 5.0, 10.0, 15.0]
 
 
 def sides_and_depths(electrodes: list[dict]) -> list[tuple[str, float]]:

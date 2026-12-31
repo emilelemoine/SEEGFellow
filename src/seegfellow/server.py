@@ -36,6 +36,7 @@ from seegfellow.edits import (
     set_location,
     shift_numbers,
     slide,
+    space_evenly,
     with_count_flag,
 )
 from seegfellow.export import write_viewer
@@ -152,6 +153,8 @@ class Server:
             "electrode.add": self._electrode_add,
             "electrode.update": self._electrode_update,
             "electrode.refit": self._electrode_refit,
+            "electrode.realign": self._electrode_realign,
+            "electrode.space_evenly": self._electrode_space_evenly,
             "electrode.move": self._electrode_move,
             "electrode.delete": self._electrode_delete,
             "electrode.slide": self._electrode_slide,
@@ -479,14 +482,14 @@ class Server:
         store.save()
         return self._plan_json()
 
-    def _electrode_add(self, target: list[float], entry: list[float]) -> dict:
-        if target == entry:
-            raise JobError("bad_request", "The two ends of an electrode must be apart.")
+    def _electrode_add(self, target: list[float], entry: list[float], name: str = "") -> dict:
+        _require_apart(target, entry)
         store = self._case().store
         data = store.data
         seed = Seed(np.array(target), np.array(entry), "clicks")
         electrode = self._measure(seed, data.electrodes, (None, None))
         electrode.id = f"e{data.next_electrode}"
+        electrode.name = name
         electrode.touched = True
         store.checkpoint()
         data.next_electrode += 1
@@ -515,6 +518,30 @@ class Server:
     def _electrode_refit(self, id: str, keep_manual: bool) -> dict:
         old = self._case().store.electrode(id)
         return self._save_electrode(self._refitted(old, keep_manual))
+
+    def _electrode_realign(self, id: str, target: list[float], entry: list[float]) -> dict:
+        """Measure an electrode again between two other ends, and see what the plan calls it now."""
+        _require_apart(target, entry)
+        store = self._case().store
+        data = store.data
+        old = replace(
+            store.electrode(id),
+            target=tuple(target),
+            entry=tuple(entry),
+            origin="clicks",
+            number_offset=0,  # it made up for contacts that the old ends had missed
+            touched=True,
+        )
+        new = self._refitted(old, keep_manual=False)
+        store.checkpoint()
+        electrodes = [new if e.id == id else e for e in data.electrodes]
+        data.electrodes = with_plan_names(electrodes, data.plan)
+        self._refresh_regions()
+        store.save()
+        return self._electrodes_json()
+
+    def _electrode_space_evenly(self, id: str, count: int) -> dict:
+        return self._save_electrode(space_evenly(self._case().store.electrode(id), count))
 
     def _electrode_move(self, id: str, side: Side, index: int) -> dict:
         """Put an electrode at place `index` among the others of a side of the list."""
@@ -797,6 +824,11 @@ def _is_temp_writable() -> bool:
     except OSError:
         return False
     return True
+
+
+def _require_apart(target: list[float], entry: list[float]) -> None:
+    if target == entry:
+        raise JobError("bad_request", "The two ends of an electrode must be apart.")
 
 
 def _is_same_place(proposal: Electrode, other: Electrode) -> bool:

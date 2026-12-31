@@ -3,6 +3,7 @@ import { AlignPanel } from './AlignPanel'
 import { SliceScene } from './nv'
 import type { Rect } from './alongLayout'
 import { drawMarks } from './marks'
+import { PlacePanel } from './PlacePanel'
 import {
   clickSlice,
   getState,
@@ -79,7 +80,7 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
     useStore((s) => s.hidden),
     useStore((s) => s.electrodeId),
     useStore((s) => s.contactNumber),
-    useStore((s) => s.newTarget),
+    useStore((s) => s.placing),
     useStore((s) => s.labels),
     useStore((s) => s.showMarks),
     rect.width,
@@ -112,6 +113,7 @@ export function SliceView({ rect, isVisible }: { rect: Rect; isVisible: boolean 
       />
       <canvas ref={marks} className="marks" />
       {isAligning && <AlignPanel />}
+      <PlacePanel />
       {isMisplaced && !isAligning && (
         <div className="view-warning">
           <p>The T1 is not aligned to the CT. Contacts are not in their true place on this scan.</p>

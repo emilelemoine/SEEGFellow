@@ -4,6 +4,8 @@ import type { Case, Contact, Electrode, Flag, Side } from '../shared/protocol'
 import type { Labels } from './store'
 
 const PALETTE_SIZE = 12
+/** With fewer the engine warns, and lets the contacts be spaced evenly instead. */
+const MIN_CONTACTS = 4
 
 /** In the order of the list. */
 export const SIDES: { side: Side; title: string }[] = [
@@ -34,9 +36,24 @@ export function flagText(flag: Flag, electrode: Electrode): string {
       return `typed count ${electrode.count_hint}, CT shows ${highestNumber(electrode)}`
     case 'few_contacts':
       return 'fewer than 4 contacts'
+    case 'evenly_spaced':
+      return 'the CT does not show the contacts; they were spaced evenly'
     case 'near_other':
       return 'another electrode is within 2 mm'
   }
+}
+
+export function lacksContacts({ contacts, flags }: Electrode): boolean {
+  return contacts.length < MIN_CONTACTS && !flags.includes('evenly_spaced')
+}
+
+/** A plan that fits names at least a few of the electrodes. */
+export function planIsMisfit({ plan, electrodes }: Case): boolean {
+  return (
+    plan.length > 0 &&
+    electrodes.length > 0 &&
+    electrodes.every((electrode) => !electrode.planned_name)
+  )
 }
 
 /** The planned electrodes that no electrode in the CT is, by either of its names. */

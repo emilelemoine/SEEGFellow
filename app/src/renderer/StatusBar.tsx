@@ -5,7 +5,6 @@ export function StatusBar() {
   return (
     <footer className="status-bar">
       <Position />
-      <AddHint />
       <Saved />
       <JobStatus />
     </footer>
@@ -24,17 +23,6 @@ export function Position() {
       <span>A {anterior}</span>
       <span>S {superior}</span>
       <span>{place}</span>
-    </span>
-  )
-}
-
-function AddHint() {
-  const isAdding = useStore((s) => s.mode === 'add-electrode')
-  const hasTarget = useStore((s) => s.newTarget !== null)
-  if (!isAdding) return null
-  return (
-    <span className="add-hint">
-      {hasTarget ? 'Click where the electrode enters the skull' : 'Click the deepest contact'}
     </span>
   )
 }

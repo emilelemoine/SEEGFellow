@@ -9,8 +9,11 @@ FLAG_GAP = "gap"  # one or more contacts estimated inside a whole-number gap
 FLAG_MERGED = "merged"  # contacts estimated inside one long blob of metal
 FLAG_UNEVEN = "uneven_spacing"  # a gap that is not a whole number of spacings
 FLAG_COUNT = "count_mismatch"  # typed count differs from what the CT shows
-FLAG_FEW = "few_contacts"  # fewer than 4 contacts, or none
+FLAG_FEW = "few_contacts"  # fewer than MIN_CONTACTS, or none
+FLAG_EVEN = "evenly_spaced"  # not seen in the CT; all are spaced between the two ends
 FLAG_NEAR = "near_other"  # another electrode passes within 2 mm of a contact
+
+MIN_CONTACTS = 4
 
 Point = tuple[float, float, float]
 Side = Literal["left", "right"]

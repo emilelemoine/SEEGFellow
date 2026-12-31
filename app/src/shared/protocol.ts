@@ -32,6 +32,7 @@ export type Flag =
   | 'uneven_spacing'
   | 'count_mismatch'
   | 'few_contacts'
+  | 'evenly_spaced'
   | 'near_other'
 
 export interface Electrode {

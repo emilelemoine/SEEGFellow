@@ -3,9 +3,11 @@
 import {
   acceptAlignment,
   changeOverlayOpacity,
+  chooseOtherEnd,
   cycleLabels,
   deleteElectrode,
   deleteSelectedContact,
+  finishPlacing,
   flickMovingScan,
   getState,
   leaveAligning,
@@ -21,9 +23,10 @@ import {
   showWholeHead,
   startAdding,
   startLocating,
+  startRealigning,
   stepContact,
   stepElectrode,
-  stopAdding,
+  stopPlacing,
   toggleMarks,
   toggleCtOverlay,
   toggleOverlay,
@@ -125,7 +128,7 @@ function refitFromScratch(): void {
 function leave(): void {
   if (getState().sheet) setState({ sheet: null, createError: null })
   else if (getState().mode === 'align') leaveAligning()
-  else stopAdding()
+  else stopPlacing()
 }
 
 export const KEYS: Key[] = [
@@ -216,9 +219,15 @@ export const KEYS: Key[] = [
   },
   {
     show: 'N',
-    does: 'Add an electrode: click its deepest contact, then its entry point',
+    does: 'Add an electrode: click its deepest contact, then its outermost',
     match: letter('n'),
-    run: startAdding,
+    run: () => startAdding(),
+  },
+  {
+    show: 'P',
+    does: 'Realign the selected electrode: click its deepest or outermost contact',
+    match: letter('p'),
+    run: startRealigning,
   },
   {
     show: 'L',
@@ -281,6 +290,20 @@ export const KEYS: Key[] = [
     run: reviewAndGoOn,
   },
   {
+    show: 'P',
+    does: 'Realign or add: go to the other end',
+    only: 'place',
+    match: letter('p'),
+    run: chooseOtherEnd,
+  },
+  {
+    show: 'Enter',
+    does: 'Realign: measure again between the two ends',
+    only: 'place',
+    match: symbol('Enter'),
+    run: () => void finishPlacing(),
+  },
+  {
     show: 'Arrows',
     does: 'Align: move the scan 1 mm; with Shift 0.1 mm',
     only: 'align',
@@ -341,7 +364,7 @@ export const KEYS: Key[] = [
     match: command('o'),
     run: () => void pickAndOpenCase(),
   },
-  { show: 'Esc', does: 'Stop adding or aligning, or close a sheet', always: true, match: symbol('Escape'), run: leave },
+  { show: 'Esc', does: 'Stop adding, realigning or aligning, or close a sheet', always: true, match: symbol('Escape'), run: leave },
   {
     show: '?',
     does: 'Show these keys',
@@ -356,6 +379,7 @@ export const MOUSE = [
   { show: 'Wheel', does: 'Move through slices' },
   { show: 'Ctrl/Cmd+wheel', does: 'Zoom' },
   { show: 'Click', does: 'Move the crosshair, and select a contact within 2 mm' },
+  { show: 'Click, adding or realigning', does: 'Put that end of the electrode there' },
   { show: 'Right-drag', does: 'Change window and level' },
   { show: 'Shift+drag, middle-drag', does: 'Move the image' },
   { show: 'Drag an electrode in the list', does: 'Change its order, or its side' },

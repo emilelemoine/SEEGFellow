@@ -5,7 +5,7 @@ import type { Rect } from './alongLayout'
 import { electrodeColor, labelText } from './electrodes'
 import type { CanvasPosition, SliceScene } from './nv'
 import type { Plane } from './planes'
-import type { State } from './store'
+import type { Placing, State } from './store'
 
 /** NiiVue could clip contacts itself, but around a flat plane: a tilted scan's slice is not. */
 const SLICE_REACH_MM = 1.5
@@ -13,6 +13,8 @@ const RING_RADIUS_MM = 1.4
 const MIN_RING_RADIUS_PX = 5
 const LABEL_GAP_PX = 4
 const DASH = [3, 3]
+/** Of an end that lies in front of the slice or behind it. */
+const FAR_END_OPACITY = 0.45
 export const LABEL_FONT = fontOf(12)
 
 const CROSSHAIR_GAP_PX = 12
@@ -60,8 +62,7 @@ function drawSliceMarks(
   state: State,
 ): void {
   drawCrosshair(context, scene.toCanvas(scene.position(), plane), rect)
-  const target = state.newTarget && scene.toCanvas(state.newTarget, plane)
-  if (target && target.distanceMm <= SLICE_REACH_MM) drawTarget(context, target)
+  if (state.placing) drawPlacing(context, scene, plane, state.placing)
   if (!state.showMarks) return
   for (const electrode of state.case?.electrodes ?? []) {
     if (!state.hidden.has(electrode.id)) drawElectrode(context, scene, plane, electrode, state)
@@ -94,8 +95,37 @@ function drawElectrode(
   }
 }
 
-function drawTarget(context: CanvasRenderingContext2D, { x, y }: CanvasPosition): void {
-  context.strokeStyle = cssColor('--text')
+/** Both ends and the line between them, also where they are not in the slice. */
+function drawPlacing(
+  context: CanvasRenderingContext2D,
+  scene: SliceScene,
+  plane: Plane,
+  { ends, active }: Placing,
+): void {
+  const target = ends.target && scene.toCanvas(ends.target, plane)
+  const entry = ends.entry && scene.toCanvas(ends.entry, plane)
+  context.save()
+  if (target && entry) {
+    context.globalAlpha = FAR_END_OPACITY
+    context.strokeStyle = cssColor('--text')
+    context.lineWidth = 1
+    context.setLineDash(DASH)
+    context.beginPath()
+    context.moveTo(target.x, target.y)
+    context.lineTo(entry.x, entry.y)
+    context.stroke()
+    context.setLineDash([])
+  }
+  for (const [end, at] of [['target', target], ['entry', entry]] as const) {
+    if (!at) continue
+    context.globalAlpha = at.distanceMm <= SLICE_REACH_MM ? 1 : FAR_END_OPACITY
+    drawEnd(context, at, cssColor(end === active ? '--selection' : '--text'))
+  }
+  context.restore()
+}
+
+function drawEnd(context: CanvasRenderingContext2D, { x, y }: CanvasPosition, color: string): void {
+  context.strokeStyle = color
   context.lineWidth = 1.5
   context.beginPath()
   context.moveTo(x - MIN_RING_RADIUS_PX, y - MIN_RING_RADIUS_PX)

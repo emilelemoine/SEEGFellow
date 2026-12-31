@@ -7,10 +7,11 @@ from dataclasses import replace
 
 import numpy as np
 
-from seegfellow.model import FLAG_COUNT, Contact, Electrode, Point
+from seegfellow.model import FLAG_COUNT, FLAG_EVEN, MIN_CONTACTS, Contact, Electrode, Point
 from seegfellow.path import Path3D
 
 DEFAULT_SPACING_MM = 3.5
+MIN_EVEN_CONTACTS = 2  # one at each end
 
 
 class EditError(ValueError):
@@ -80,6 +81,27 @@ def shift_numbers(e: Electrode, delta: int) -> Electrode:
         raise EditError("Contact numbers cannot go below 1.")
     contacts = [replace(contact, number=contact.number + delta) for contact in e.contacts]
     return replace(e, contacts=contacts, number_offset=e.number_offset + delta)
+
+
+def space_evenly(e: Electrode, count: int) -> Electrode:
+    """Put `count` contacts from one end to the other, for an electrode that the CT does not show.
+
+    They take the place of the few that were found, which can be bone on the way.
+    """
+    if len(e.contacts) >= MIN_CONTACTS:
+        raise EditError("The CT shows the contacts of this electrode.")
+    if count < MIN_EVEN_CONTACTS:
+        raise EditError(f"An electrode needs at least {MIN_EVEN_CONTACTS} contacts.")
+    places = np.linspace(e.target, e.entry, count)
+    return replace(
+        e,
+        path=[e.target, e.entry],
+        contacts=[Contact(n, _as_point(p), "estimated") for n, p in enumerate(places, start=1)],
+        spacing_mm=float(np.linalg.norm(places[1] - places[0])),
+        count_hint=count,
+        number_offset=0,
+        flags=[FLAG_EVEN],
+    )
 
 
 def merge_refit(old: Electrode, new: Electrode, keep_manual: bool) -> Electrode:

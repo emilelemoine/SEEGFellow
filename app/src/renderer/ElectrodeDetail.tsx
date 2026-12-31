@@ -1,11 +1,13 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import type { Contact, Electrode } from '../shared/protocol'
-import { SOURCE_MARK } from './electrodes'
+import { lacksContacts, SOURCE_MARK } from './electrodes'
+import { EvenSpacing } from './EvenSpacing'
 import {
   selectContact,
   selectedElectrode,
   setLocation,
   setState,
+  startRealigning,
   stepContact,
   t1IsUnaligned,
   useStore,
@@ -18,7 +20,13 @@ export function ElectrodeDetail() {
   const { name } = electrode
   return (
     <section className="detail">
-      <h2 className={name ? undefined : 'quiet'}>{name || 'unnamed'}</h2>
+      <header>
+        <h2 className={name ? undefined : 'quiet'}>{name || 'unnamed'}</h2>
+        <button className="button" title="P" onClick={startRealigning}>
+          Realign
+        </button>
+      </header>
+      {lacksContacts(electrode) && <EvenSpacing key={electrode.id} electrode={electrode} />}
       <ContactTable electrode={electrode} />
       {lacksAlignment && <p className="quiet">Align the T1 to see regions.</p>}
     </section>

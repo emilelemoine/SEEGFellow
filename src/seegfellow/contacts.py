@@ -18,6 +18,7 @@ from seegfellow.model import (
     FLAG_MERGED,
     FLAG_NEAR,
     FLAG_UNEVEN,
+    MIN_CONTACTS,
     Contact,
     Electrode,
     PlacementParams,
@@ -36,7 +37,6 @@ PEAK_REACH_MM = 0.5  # metal this near along the path belongs to a peak of the p
 PATH_MARGIN_MM = 5.0  # path kept before contact 1, and past the last contact without a bolt
 PATH_STEP_MM = 1.0
 ROUNDING_MM = 1e-6
-MIN_CONTACTS = 4  # fewer than this is flagged
 MIN_GAPS_FOR_SPACING = 2
 SINGLE_GAP_RATIO = 1.5  # a gap up to this many times the smallest one holds no missed contact
 MIN_DIP_SHARE = 0.1  # of the peak; interpolation alone ripples solid metal by up to 7 %

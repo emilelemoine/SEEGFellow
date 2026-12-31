@@ -119,7 +119,7 @@ converted them to `models\synthseg\` in the repository. It is not in Git. Withou
 models folder in the app. Then run the tests and build:
 
 ```bat
-uv run --frozen pytest -q
+uv run --frozen pytest -q -n 6
 cd app
 npm run dist
 ```
@@ -189,7 +189,7 @@ shows what got worse, not how accurate the engine is.
 ## Tests
 
 ```bash
-uv run --frozen pytest -q
+uv run --frozen pytest -q -n 6
 cd app
 npm test
 npm run e2e

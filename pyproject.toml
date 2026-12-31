@@ -22,6 +22,7 @@ dev = [
     "pyright",
     "pyinstaller",
     "matplotlib",
+    "pytest-xdist",
 ]
 
 [build-system]

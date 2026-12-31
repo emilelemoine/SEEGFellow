@@ -5,5 +5,5 @@ export default defineConfig({
   outputDir: 'out/e2e',
   timeout: 60_000,
   fullyParallel: true,
-  workers: 2,
+  workers: process.env.CI ? 2 : 4,
 })

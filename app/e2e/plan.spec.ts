@@ -3,6 +3,8 @@ import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from './app'
 
+test.use({ isFresh: true })
+
 const JOBS_TIMEOUT_MS = 40_000
 const NAMES = ["J'", "P'", 'J', 'P']
 

@@ -1,9 +1,8 @@
-import { _electron, expect, type ElectronApplication } from '@playwright/test'
+import { expect, type ElectronApplication } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { PACKED_APP, test } from './app'
+import { join } from 'node:path'
+import { launch, test } from './app'
 
-const APP = resolve(import.meta.dirname, '..')
 const FOUND = 'Brain region models found'
 const MODEL_FILES = [
   'unet.onnx',
@@ -16,15 +15,8 @@ const MODEL_FILES = [
 ]
 
 /** The app without the models that the source folder may hold. */
-function launch(userData: string): Promise<ElectronApplication> {
-  return _electron.launch({
-    executablePath: PACKED_APP,
-    args: [...(PACKED_APP ? [] : [APP]), `--user-data-dir=${userData}`],
-    env: {
-      ...process.env,
-      SEEGFELLOW_ENGINE_CMD: 'uv run --frozen python -m seegfellow',
-    } as Record<string, string>,
-  })
+function launchWithoutModels(userData: string): Promise<ElectronApplication> {
+  return launch(userData, { SEEGFELLOW_ENGINE_CMD: 'uv run --frozen python -m seegfellow' })
 }
 
 async function diagnostics(app: ElectronApplication) {
@@ -45,7 +37,7 @@ test('the models folder is chosen once and found again at the next start, with a
   mkdirSync(join(models, 'synthseg'), { recursive: true })
   for (const name of MODEL_FILES) writeFileSync(join(models, 'synthseg', name), '')
 
-  const first = await launch(userData)
+  const first = await launchWithoutModels(userData)
   const { page, found } = await diagnostics(first)
   await expect(found).toHaveText('no')
   const choose = page.getByRole('button', { name: 'Choose models folder...' })
@@ -63,14 +55,14 @@ test('the models folder is chosen once and found again at the next start, with a
   for (const system of ['win', 'arm64-mac']) {
     writeFileSync(join(current, `SEEGFellow-99.0.0-${system}.zip`), '')
   }
-  const second = await launch(userData)
+  const second = await launchWithoutModels(userData)
   await expect((await second.firstWindow()).getByRole('status')).toContainText('Version 99.0.0')
   await expect((await diagnostics(second)).found).toHaveText('yes')
   await second.close()
 })
 
 test('a case that lacks models offers to choose their folder', async ({ demo }) => {
-  const app = await launch(join(demo, '..', 'user-data'))
+  const app = await launchWithoutModels(join(demo, '..', 'user-data'))
   const page = await app.firstWindow()
   await answerFolderDialog(app, demo)
   await page.getByRole('button', { name: 'Open case' }).click()

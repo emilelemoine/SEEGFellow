@@ -27,6 +27,8 @@ const WINDOW = { width: 1400, height: 900, minWidth: 1100, minHeight: 700 }
 
 /** Tests only: the answer to every folder dialog. */
 const TEST_CASE = process.env.SEEGFELLOW_OPEN_CASE
+/** Tests only: no window on the screen and no icon in the Dock. */
+const IS_HIDDEN = process.env.SEEGFELLOW_HIDDEN === '1'
 
 let engine: EngineClient
 let caseFolder: string | null = null
@@ -70,8 +72,10 @@ function startEngine(chosenModels: string | null): EngineClient {
 function createWindow(): void {
   const window = new BrowserWindow({
     ...WINDOW,
+    show: !IS_HIDDEN,
     backgroundColor: '#000000',
     webPreferences: {
+      backgroundThrottling: !IS_HIDDEN,
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -160,6 +164,8 @@ function asReply(answer: Promise<unknown>): Promise<Reply> {
     (error: EngineError) => ({ error }),
   )
 }
+
+if (IS_HIDDEN && process.platform === 'darwin') app.setActivationPolicy('accessory')
 
 app.whenReady().then(() => {
   const recent = new RecentCases(join(app.getPath('userData'), 'recent-cases.json'))

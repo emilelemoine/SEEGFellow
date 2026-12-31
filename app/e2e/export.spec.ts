@@ -1,6 +1,6 @@
 import { type ElectronApplication, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
-import { test } from './app'
+import { IS_HIDDEN, test } from './app'
 
 const JOBS_TIMEOUT_MS = 40_000
 
@@ -14,9 +14,14 @@ async function openExport(app: ElectronApplication, page: Page, file: string): P
   await expect(page.getByText('Saved case.html')).toBeVisible({ timeout: JOBS_TIMEOUT_MS })
 
   const opened = app.waitForEvent('window')
-  await app.evaluate(({ BrowserWindow }, path) => {
-    void new BrowserWindow({ width: 1400, height: 900 }).loadFile(path)
-  }, file)
+  await app.evaluate(
+    ({ BrowserWindow }, { path, isHidden }) => {
+      const webPreferences = { backgroundThrottling: !isHidden }
+      const window = new BrowserWindow({ width: 1400, height: 900, show: !isHidden, webPreferences })
+      void window.loadFile(path)
+    },
+    { path: file, isHidden: IS_HIDDEN },
+  )
   return opened
 }
 

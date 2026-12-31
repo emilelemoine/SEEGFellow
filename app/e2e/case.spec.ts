@@ -1,6 +1,8 @@
 import { expect } from '@playwright/test'
 import { test } from './app'
 
+test.use({ isFresh: true })
+
 /** The first start of the packed app is slow on GitHub's Windows computers. */
 const FIRST_START_MS = 30_000
 

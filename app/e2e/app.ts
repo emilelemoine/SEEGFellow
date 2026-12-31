@@ -1,43 +1,95 @@
-import { _electron, type ElectronApplication, test as base, type Page } from '@playwright/test'
+import {
+  _electron,
+  type ElectronApplication,
+  expect,
+  test as base,
+  type Page,
+} from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const APP = resolve(import.meta.dirname, '..')
 /** The program of a packed app, to test that one and not the source. */
-export const PACKED_APP = process.env.SEEGFELLOW_APP
+const PACKED_APP = process.env.SEEGFELLOW_APP
+/** Windows stay off the screen, except on GitHub's computers or when asked for. */
+export const IS_HIDDEN = !process.env.CI && !process.env.SEEGFELLOW_SHOW
+/** Room for the first start of the packed app, which is slow on GitHub's Windows computers. */
+const PREPARING_TIMEOUT_MS = 120_000
+const FINDING_TIMEOUT_MS = 60_000
 
 interface Fixtures {
-  /** The folder of a demo case made for this test. */
+  /** Whether the test gets a case just made, whose electrodes the app has still to find. */
+  isFresh: boolean
+  /** The folder of a demo case for this test alone. */
   demo: string
   app: ElectronApplication
   /** The app with the demo case open. */
   page: Page
 }
 
-export const test = base.extend<Fixtures>({
-  demo: async ({}, use) => {
-    const folder = mkdtempSync(join(tmpdir(), 'seegfellow-'))
-    const demo = join(folder, 'demo')
-    execFileSync('uv', ['run', '--frozen', 'python', 'scripts/make_demo_case.py', demo], {
-      cwd: resolve(APP, '..'),
-    })
-    await use(demo)
+interface WorkerFixtures {
+  /** A folder with a demo case whose electrodes are found, for tests to copy. */
+  prepared: string
+}
+
+export function launch(userData: string, env: Record<string, string>): Promise<ElectronApplication> {
+  return _electron.launch({
+    executablePath: PACKED_APP,
+    args: [...(PACKED_APP ? [] : [APP]), `--user-data-dir=${userData}`],
+    env: {
+      ...(process.env as Record<string, string>),
+      ...(IS_HIDDEN ? { SEEGFELLOW_HIDDEN: '1' } : {}),
+      ...env,
+    },
+  })
+}
+
+const temporaryFolder = () => mkdtempSync(join(tmpdir(), 'seegfellow-'))
+
+function makeDemo(folder: string): void {
+  execFileSync('uv', ['run', '--frozen', 'python', 'scripts/make_demo_case.py', join(folder, 'demo')], {
+    cwd: resolve(APP, '..'),
+  })
+}
+
+async function openCase(app: ElectronApplication): Promise<Page> {
+  const page = await app.firstWindow()
+  await page.getByRole('button', { name: 'Open case' }).click()
+  return page
+}
+
+export const test = base.extend<Fixtures, WorkerFixtures>({
+  isFresh: [false, { option: true }],
+  prepared: [
+    async ({}, use) => {
+      const folder = temporaryFolder()
+      const userData = temporaryFolder()
+      makeDemo(folder)
+      const app = await launch(userData, { SEEGFELLOW_OPEN_CASE: join(folder, 'demo') })
+      const page = await openCase(app)
+      await expect(page.locator('.row')).toHaveCount(4, { timeout: FINDING_TIMEOUT_MS })
+      await app.close()
+      rmSync(userData, { recursive: true })
+      await use(folder)
+      rmSync(folder, { recursive: true })
+    },
+    { scope: 'worker', timeout: PREPARING_TIMEOUT_MS },
+  ],
+  demo: async ({ isFresh, prepared }, use) => {
+    const folder = temporaryFolder()
+    if (isFresh) makeDemo(folder)
+    else cpSync(prepared, folder, { recursive: true })
+    await use(join(folder, 'demo'))
     rmSync(folder, { recursive: true })
   },
   app: async ({ demo }, use) => {
-    const app = await _electron.launch({
-      executablePath: PACKED_APP,
-      args: [...(PACKED_APP ? [] : [APP]), `--user-data-dir=${join(demo, '..', 'user-data')}`],
-      env: { ...process.env, SEEGFELLOW_OPEN_CASE: demo } as Record<string, string>,
-    })
+    const app = await launch(join(demo, '..', 'user-data'), { SEEGFELLOW_OPEN_CASE: demo })
     await use(app)
     await app.close()
   },
   page: async ({ app }, use) => {
-    const page = await app.firstWindow()
-    await page.getByRole('button', { name: 'Open case' }).click()
-    await use(page)
+    await use(await openCase(app))
   },
 })

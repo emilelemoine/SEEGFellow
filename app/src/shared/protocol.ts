@@ -234,4 +234,8 @@ export interface SeegApi {
    * rejects with an `EngineError` when the models are not in it. */
   chooseModels(): Promise<boolean>
   systemInfo(): Promise<SystemInfo>
+  /** The version of a newer app that lies beside the models folder. */
+  newerVersion(): Promise<string | null>
+  /** Shows the zip of that app in its folder. */
+  showUpdate(): Promise<void>
 }

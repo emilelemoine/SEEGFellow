@@ -1,6 +1,6 @@
 [project]
 name = "seegfellow"
-version = "0.1.0"
+version = "0.2.0"
 description = "Places, numbers and names SEEG contacts from a T1 and a post-implant CT."
 requires-python = ">=3.12,<3.13"
 dependencies = [

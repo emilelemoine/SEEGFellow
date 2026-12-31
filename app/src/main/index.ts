@@ -6,6 +6,7 @@ import {
   Menu,
   net,
   protocol,
+  shell,
   type OpenDialogOptions,
 } from 'electron'
 import { existsSync } from 'node:fs'
@@ -17,6 +18,7 @@ import { EngineClient } from './engine'
 import { findPatientFiles } from './patientFiles'
 import { ModelsFolder } from './modelsFolder'
 import { RecentCases } from './recent'
+import { findUpdate, type Update } from './update'
 
 const ENGINE_PROGRAM = process.platform === 'win32' ? 'seegfellow-engine.exe' : 'seegfellow-engine'
 const VIEWER_PAGE = 'index.html'
@@ -140,6 +142,17 @@ async function chooseModels(kept: ModelsFolder): Promise<boolean> {
   return true
 }
 
+async function updateBeside(kept: ModelsFolder): Promise<Update | null> {
+  const models = kept.get()
+  return models ? findUpdate(models, app.getVersion()) : null
+}
+
+/** Shows the zip in Explorer or the Finder. */
+async function showUpdate(kept: ModelsFolder): Promise<void> {
+  const update = await updateBeside(kept)
+  if (update) shell.showItemInFolder(update.file)
+}
+
 /** An error thrown through ipcMain loses its fields, so replies carry it as a value. */
 function asReply(answer: Promise<unknown>): Promise<Reply> {
   return answer.then(
@@ -179,6 +192,8 @@ app.whenReady().then(() => {
   ipcMain.handle('find-patient-files', (_, folder: string) => findPatientFiles(folder))
   ipcMain.handle('recent-cases', () => recent.list())
   ipcMain.handle('system-info', systemInfo)
+  ipcMain.handle('newer-version', async () => (await updateBeside(modelsFolder))?.version ?? null)
+  ipcMain.handle('show-update', () => showUpdate(modelsFolder))
   setMenu()
   createWindow()
 })

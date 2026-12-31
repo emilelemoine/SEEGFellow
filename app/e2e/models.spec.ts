@@ -39,7 +39,7 @@ function answerFolderDialog(app: ElectronApplication, folder: string): Promise<v
   }, folder)
 }
 
-test('the models folder is chosen once and found again at the next start', async ({}, testInfo) => {
+test('the models folder is chosen once and found again at the next start, with a newer app beside it', async ({}, testInfo) => {
   const models = testInfo.outputPath('models')
   const userData = testInfo.outputPath('user-data')
   mkdirSync(join(models, 'synthseg'), { recursive: true })
@@ -58,7 +58,13 @@ test('the models folder is chosen once and found again at the next start', async
   await expect(page.getByRole('alert')).toHaveCount(0)
   await first.close()
 
+  const current = testInfo.outputPath('Current version')
+  mkdirSync(current)
+  for (const system of ['win', 'arm64-mac']) {
+    writeFileSync(join(current, `SEEGFellow-99.0.0-${system}.zip`), '')
+  }
   const second = await launch(userData)
+  await expect((await second.firstWindow()).getByRole('status')).toContainText('Version 99.0.0')
   await expect((await diagnostics(second)).found).toHaveText('yes')
   await second.close()
 })

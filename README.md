@@ -140,6 +140,23 @@ the list on the clipboard; it names no patient and no file. If it says that the 
 open Command Prompt in the extracted folder and run `resources\engine\seegfellow-engine.exe` to
 see why. An engine that works prints nothing and waits; close the window.
 
+### Share it on a drive
+
+```
+SEEGFellow\                                      on the shared drive
+  Current version\SEEGFellow-0.2.0-win.zip       only the newest, with its own name
+  Old versions\
+  SEEGFellow-models\synthseg\                    the brain region models
+
+C:\Users\<you>\SEEGFellow\0.2.0\SEEGFellow.exe    on each computer
+```
+
+Each person extracts the zip to their own computer and chooses the models folder once. When a zip
+with a higher version is in `Current version`, the first screen says so and shows where it is. The
+name of that folder and of the zip must stay as they are. For a new release, raise the version in
+`app/package.json`, `pyproject.toml` and `src/seegfellow/__init__.py`, then run `uv lock` and
+`npm --prefix app install`.
+
 ## Share a finished case
 
 Click the name of the case and choose "Export viewer...". This writes one HTML file. Whoever can

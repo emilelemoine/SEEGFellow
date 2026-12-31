@@ -22,6 +22,8 @@ const api: SeegApi = {
   recentCases: () => ipcRenderer.invoke('recent-cases'),
   chooseModels: () => invoke('choose-models'),
   systemInfo: () => ipcRenderer.invoke('system-info'),
+  newerVersion: () => ipcRenderer.invoke('newer-version'),
+  showUpdate: () => ipcRenderer.invoke('show-update'),
 }
 
 contextBridge.exposeInMainWorld('seeg', api)

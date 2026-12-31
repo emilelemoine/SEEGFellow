@@ -243,6 +243,14 @@ button:disabled {
   color: var(--quiet);
 }
 
+.welcome-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 .welcome-actions {
   display: flex;
   gap: 8px;
